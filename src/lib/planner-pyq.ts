@@ -271,7 +271,7 @@ export function createPlannerPyqLaunchPrescription(
       fromYear: lowYear,
       toYear: highYear,
       type: input.type ?? 'all',
-      order: input.order ?? (history === 'unseen' ? 'unseen' : 'random'),
+      order: input.order ?? 'newest',
       count,
       history,
       mode,

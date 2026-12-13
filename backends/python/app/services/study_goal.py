@@ -269,7 +269,7 @@ async def build_plan(db, owner: str, goal: GoalDraft) -> Plan:
             subject_rank.get(question.subject_slug, len(subject_rank)),
             subject_seen.get(question.subject_slug, 0),
             first_seen.get((question.subject_slug, question.topic_slug), 0),
-            question.year,
+            -question.year,
             question.set_number or 1,
             _number_key(question),
         )

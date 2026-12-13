@@ -63,7 +63,7 @@ function Action({ subject, lastYear }: { subject: SubjectSignal; lastYear: numbe
           subjectId: subject.subjectId,
           count: 10,
           history: 'all',
-          order: 'random',
+          order: 'newest',
           toYear: lastYear
         })}
         aria-label={`Mixed set of 10 ${subject.label} PYQs`}

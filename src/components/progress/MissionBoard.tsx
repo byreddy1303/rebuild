@@ -164,7 +164,7 @@ export default function MissionBoard({
         subjectIds: studied,
         count: coreSet,
         toYear: lastYear,
-        order: 'random',
+        order: 'newest',
         hideTopics: true
       })
     : practiceHref({ subjectId: focus?.subjectId, count: coreSet, toYear: lastYear });

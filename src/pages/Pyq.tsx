@@ -189,8 +189,15 @@ import {
   type PyqSavedPrescription
 } from '@/stores/pyq-preferences';
 import { buildPyqEvidenceInsights, type PyqEvidenceInsights } from '@/lib/pyq-evidence-insights';
+import {
+  PYQ_PRACTICE_ORDER_OPTIONS,
+  arrangePyqPracticeQuestions,
+  latestPyqAttemptTimes,
+  pickPyqPracticeQuestions,
+  pyqPracticeOrder,
+  type PyqPracticeOrder
+} from '@/lib/pyq-practice-order';
 
-type Order = 'unseen' | 'random' | 'newest' | 'oldest';
 type CountChoice = '5' | '10' | '15' | '25' | '50' | 'all';
 type TypeFilter = PyqSessionConfig['type'];
 type AttemptConfig = PyqSessionConfig & { bookSlug?: string };
@@ -234,22 +241,6 @@ function recommendationCohortParam(value: string | null): PyqRecommendationCohor
 
 function countForRecommendation(config: AttemptConfig): number | 'all' {
   return config.count === 'all' ? 'all' : Number(config.count);
-}
-
-function deterministicQuestionOrder(rows: readonly PyqQuestion[], seed: string): PyqQuestion[] {
-  function hash(value: string): number {
-    let result = 0x811c9dc5;
-    for (let index = 0; index < value.length; index += 1) {
-      result ^= value.charCodeAt(index);
-      result = Math.imul(result, 0x01000193);
-    }
-    return result >>> 0;
-  }
-  return [...rows].sort(
-    (left, right) =>
-      hash(`${seed}\u0000${left.id}`) - hash(`${seed}\u0000${right.id}`) ||
-      left.id.localeCompare(right.id)
-  );
 }
 
 function recommendationConfig(
@@ -329,7 +320,7 @@ function recommendationConfig(
           : preset === 'repair'
             ? 'incorrect'
             : 'all',
-    order: preset === 'learn' ? 'unseen' : 'random',
+    order: 'newest',
     count
   };
 }
@@ -1198,15 +1189,19 @@ function PracticeSetup({
                       <label>
                         Order
                         <Select
-                          value={config.order}
+                          value={pyqPracticeOrder(config.order)}
                           onChange={(event) =>
-                            setConfig({ ...config, order: event.target.value as Order })
+                            setConfig({
+                              ...config,
+                              order: event.target.value as PyqPracticeOrder
+                            })
                           }
                         >
-                          <option value="unseen">Unseen first</option>
-                          <option value="random">Random</option>
-                          <option value="newest">Newest first</option>
-                          <option value="oldest">Oldest first</option>
+                          {PYQ_PRACTICE_ORDER_OPTIONS.map((option) => (
+                            <option key={option.value} value={option.value}>
+                              {option.label}
+                            </option>
+                          ))}
                         </Select>
                       </label>
                     </>
@@ -1642,7 +1637,7 @@ export default function Pyq() {
     fromYear: 1990,
     toYear: 2026,
     type: 'all',
-    order: 'unseen',
+    order: 'newest',
     count: (['5', '10', '15', '25', '50', 'all'].includes(searchParams.get('count') ?? '')
       ? searchParams.get('count')
       : '10') as CountChoice,
@@ -2025,9 +2020,9 @@ export default function Pyq() {
         type: ['all', 'MCQ', 'MSQ', 'NAT'].includes(type ?? '')
           ? (type as AttemptConfig['type'])
           : remembered.type,
-        order: ['unseen', 'random', 'newest', 'oldest'].includes(order ?? '')
-          ? (order as AttemptConfig['order'])
-          : remembered.order,
+        // Newest first on every visit. Random applies only when picked in the Order menu, so
+        // neither a link nor the last set's order turns it on.
+        order: order === 'oldest' ? 'oldest' : 'newest',
         count: ['5', '10', '15', '25', '50', 'all'].includes(count ?? '')
           ? (count as CountChoice)
           : remembered.count,
@@ -2064,7 +2059,7 @@ export default function Pyq() {
             ? '10'
             : hydratedConfig.count,
         history: 'all',
-        order: 'unseen',
+        order: 'newest',
         recommendationReasons: undefined,
         savedPrescriptionId: undefined,
         savedPrescriptionName: undefined
@@ -3079,6 +3074,7 @@ export default function Pyq() {
     setSelectionSeed(prescription.selectionSeed);
     setConfig({
       ...(prescription.config as AttemptConfig),
+      order: pyqPracticeOrder(prescription.config.order),
       bookSlug: 'gate-cse',
       recommendationPreset: prescription.preset,
       selectionSeed: prescription.selectionSeed,
@@ -3124,7 +3120,7 @@ export default function Pyq() {
       toYear: manifest.lastYear,
       type: 'all',
       history: 'all',
-      order: 'random',
+      order: 'newest',
       count: questionUids.length <= 5 ? '5' : questionUids.length <= 10 ? '10' : 'all',
       mode: 'practice',
       recommendationPreset: 'repair',
@@ -3189,7 +3185,7 @@ export default function Pyq() {
       toYear: manifest.lastYear,
       type: 'all',
       history: 'unseen',
-      order: 'random',
+      order: 'newest',
       count: questionUids.length <= 5 ? '5' : '10',
       mode: 'practice',
       recommendationPreset: 'transfer',
@@ -3279,6 +3275,7 @@ export default function Pyq() {
           );
         if (!Array.isArray(entry.data.question_uids) || !entry.data.question_uids.length)
           throw new Error('Select the repair’s questions in Learning Memory before starting.');
+        rows = arrangePyqPracticeQuestions(rows, config.order, selectionSeed);
         sessionConfig = {
           ...config,
           bookSlug: 'gate-cse',
@@ -3322,6 +3319,7 @@ export default function Pyq() {
               'This selection includes a sealed benchmark. Explicitly allow sealed questions or choose another set.'
             );
         }
+        rows = arrangePyqPracticeQuestions(rows, config.order, selectionSeed);
         const selectedConfig: AttemptConfig = {
           ...config,
           count: 'all',
@@ -3433,6 +3431,8 @@ export default function Pyq() {
           throw new Error(
             'No GATE CSE Core questions match this setup. Choose another subject or filter.'
           );
+        // Recommended sets have no Order menu, so they are always laid out newest first.
+        rows = arrangePyqPracticeQuestions(rows, 'newest', selectionSeed);
         const recommendationReasons = [
           ...recommendedSelection.preflight.reasonChips.map((reason) => reason.label),
           ...rows.flatMap(
@@ -3498,29 +3498,17 @@ export default function Pyq() {
         }
         rows = filterPyqByHistory(rows, config.history ?? 'all', attempts, journalQuestions);
         rows = uniquePyqPracticeQuestions(rows);
-        if (config.order === 'random') rows = deterministicQuestionOrder(rows, selectionSeed);
-        else if (config.order === 'oldest')
-          rows = rows
-            .slice()
-            .sort(
-              (a, b) =>
-                a.year - b.year || a.number.localeCompare(b.number, undefined, { numeric: true })
-            );
-        else if (config.order === 'newest')
-          rows = rows
-            .slice()
-            .sort(
-              (a, b) =>
-                b.year - a.year || a.number.localeCompare(b.number, undefined, { numeric: true })
-            );
-        else
-          rows = rows
-            .slice()
-            .sort(
-              (a, b) =>
-                Number(attemptedIds.has(a.id)) - Number(attemptedIds.has(b.id)) || b.year - a.year
-            );
-        if (config.count !== 'all') rows = rows.slice(0, Number(config.count));
+        rows = arrangePyqPracticeQuestions(
+          pickPyqPracticeQuestions(
+            rows,
+            config.count === 'all' ? 'all' : Number(config.count),
+            config.order,
+            selectionSeed,
+            latestPyqAttemptTimes(attempts)
+          ),
+          config.order,
+          selectionSeed
+        );
         if (rows.length === 0) {
           throw new Error(
             includeReservedBenchmarkQuestions

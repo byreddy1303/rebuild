@@ -127,7 +127,7 @@ export function hasStudyGoal(value: StudyGoalResponse | null): value is StudyGoa
   return Boolean(value && value.goal);
 }
 
-/** A Practice link that opens exactly these questions, in this order. */
+/** A Practice link that opens exactly these questions, laid out newest year first. */
 export function studyGoalSetHref(
   goal: Pick<StudyGoalStatus['goal'], 'from_year' | 'to_year'>,
   questionUids: readonly string[],
@@ -141,7 +141,7 @@ export function studyGoalSetHref(
     fromYear: String(goal.from_year),
     toYear: String(goal.to_year),
     type: 'all',
-    order: 'oldest',
+    order: 'newest',
     count: 'all',
     history: 'all',
     mode: options.mode ?? 'practice',

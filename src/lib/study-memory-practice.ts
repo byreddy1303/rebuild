@@ -34,7 +34,7 @@ export async function loadMemoryQuestions(entry: StudyMemoryEntry, userId: strin
 export function memoryRepairHref(entry: StudyMemoryEntry): string {
   const repair = getMemoryRepairData(entry);
   if (!repair.question_uids.length) return `/memory/${entry.id}`;
-  const params = new URLSearchParams({ questionUids: repair.question_uids.join(','), memoryRepairId: entry.id, count: 'all', order: 'random', mode: 'practice' });
+  const params = new URLSearchParams({ questionUids: repair.question_uids.join(','), memoryRepairId: entry.id, count: 'all', order: 'newest', mode: 'practice' });
   return `/pyq?${params}`;
 }
 

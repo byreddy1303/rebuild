@@ -134,7 +134,7 @@ export function createPlannerPyqRepairBlocks(input: PlannerPyqRepairBlockInput):
       exactQuestionUids: chunk,
       cohort: 'exact-uid',
       history: 'all',
-      order: 'random',
+      order: 'newest',
       selectionSeed: `planner-repair-${date}-${blockId}`,
       protectSealedPapers: true
     });

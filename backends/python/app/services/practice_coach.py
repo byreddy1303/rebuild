@@ -1141,7 +1141,7 @@ async def daily_plan(db, owner, budget: int):
                     "questionUids": ",".join(q.question_uid for q in selected),
                     "count": "all",
                     "mode": "practice",
-                    "order": "random",
+                    "order": "newest",
                     "hideTopics": "1",
                 }
             )

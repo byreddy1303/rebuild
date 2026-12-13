@@ -22,7 +22,7 @@ Everything stays in the local desktop workspace.
 ## The plan
 
 - **Pass 1** (phase 1): practice days spread the open questions evenly, in `subject_order`, then
-  topic order, oldest paper first. Aptitude is its own daily stream. The full mocks follow on
+  topic order, newest paper first. Aptitude is its own daily stream. The full mocks follow on
   their dates.
 - **Passes 2 and 3** (phases 2 and 3): paper by paper, newest first. Pass 3 sets open as timed
   sets.

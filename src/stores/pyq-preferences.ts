@@ -125,7 +125,7 @@ export function normalizePyqPreferenceConfig(value: unknown): PyqSessionConfig |
     fromYear,
     toYear,
     type: enumValue(value.type, TYPE_VALUES, 'all'),
-    order: enumValue(value.order, ORDER_VALUES, 'unseen'),
+    order: enumValue(value.order, ORDER_VALUES, 'newest'),
     count: enumValue(value.count, COUNT_VALUES, '10'),
     history: enumValue(value.history, HISTORY_VALUES, 'all'),
     mode: value.mode === 'exam' ? 'exam' : 'practice',
