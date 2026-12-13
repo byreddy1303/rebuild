@@ -776,6 +776,39 @@ async def record_practice_history(
         )
 
 
+async def question_evidence_time(
+    db: AsyncSession, owner_id: str, question_id: str
+) -> datetime | None:
+    """When the answer behind a journal question happened, else when the question was saved."""
+    question = await db.scalar(
+        select(Record).where(
+            Record.owner_id == owner_id,
+            Record.collection == "questions",
+            Record.deleted_at.is_(None),
+            Record.external_id == question_id,
+        )
+    )
+    if question is None:
+        return None
+    attempt_id = question.data.get("source_pyq_attempt_id")
+    if attempt_id:
+        attempt = await db.scalar(
+            select(Record).where(
+                Record.owner_id == owner_id,
+                Record.collection == "pyq_attempts",
+                Record.deleted_at.is_(None),
+                Record.external_id == attempt_id,
+            )
+        )
+        attempted_at = parse_instant(attempt.data.get("attempted_at")) if attempt else None
+        if attempted_at:
+            return attempted_at
+    saved = question.created_at
+    if saved is None:
+        return None
+    return saved if saved.tzinfo else saved.replace(tzinfo=UTC)
+
+
 async def projection(
     db: AsyncSession,
     owner_id: str,
@@ -808,6 +841,14 @@ async def projection(
         if row
         else {"id": stable_id("recovery-projection", item.external_id), "history": []}
     )
+    current = data.get("question_id")
+    if current and current != question_id:
+        # Startup reconciliation replays every answer in ID order. Keep the card on the
+        # most recent wrong answer instead of whichever replay happened to run last.
+        current_at = await question_evidence_time(db, owner_id, current)
+        incoming_at = await question_evidence_time(db, owner_id, question_id)
+        if current_at and incoming_at and incoming_at < current_at:
+            question_id = current
     data.update(
         question_id=question_id,
         learning_item_id=item.external_id,

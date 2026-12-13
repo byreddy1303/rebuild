@@ -12,7 +12,7 @@ from app.core.security import Identity
 from app.db.models import Record, User
 from app.db.session import get_db
 from app.main import app
-from app.services import recovery
+from app.services import pyq_practice, recovery
 from app.services.pyq_practice import PyqAttemptDraft, submit_pyq_attempt
 from app.services.records import require_generic_mutation_allowed, upsert_records
 from app.services.recovery_engine import build_sprint, derive_grade, forecast, transition
@@ -437,6 +437,97 @@ async def test_legacy_ladder_history_and_due_date_survive_reconciliation(db, mon
         recovery.logged_verdict((await recovery.owned(db, "one", "questions", "logged")).data, "B")
         is True
     )
+
+
+@pytest.mark.asyncio
+async def test_reattempt_card_keeps_the_most_recent_wrong_answer(db, monkeypatch):
+    await setup(db, monkeypatch)
+
+    class Clock(datetime):
+        moment = NOW
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.moment
+
+    monkeypatch.setattr(pyq_practice, "datetime", Clock)
+
+    async def wrong_answer(key: str, attempted_at: datetime, question_id: str) -> str:
+        Clock.moment = attempted_at
+        attempt = await submit_pyq_attempt(
+            db,
+            owner_id="one",
+            draft=PyqAttemptDraft(
+                idempotency_key=key,
+                question_uid="gate:test:1",
+                decision="MARK",
+                selected_answer="A",
+            ),
+            app_url=APP,
+            capture_recovery=False,
+        )
+        await upsert_records(
+            db,
+            collection="questions",
+            owner_id="one",
+            items=[
+                {
+                    "id": question_id,
+                    "subject": "Algorithms",
+                    "source_pyq_attempt_id": attempt["id"],
+                    "question_text": "Choose a sorting method",
+                }
+            ],
+        )
+        await recovery.schedule_question(db, owner_id="one", question_id=question_id)
+        await db.commit()
+        return attempt["id"]
+
+    async def card() -> Record:
+        return await db.scalar(
+            select(Record).where(
+                Record.owner_id == "one",
+                Record.collection == "reattempts",
+                Record.deleted_at.is_(None),
+            )
+        )
+
+    await wrong_answer("first-wrong", NOW - timedelta(days=9), "logged-first")
+    assert (await card()).data["question_id"] == "logged-first"
+    await wrong_answer("second-wrong", NOW - timedelta(days=1), "logged-second")
+    assert (await card()).data["question_id"] == "logged-second"
+
+    # Replaying the older answer (as the startup check does) keeps the newer question.
+    await recovery.schedule_question(db, owner_id="one", question_id="logged-first")
+    await db.commit()
+    assert (await card()).data["question_id"] == "logged-second"
+
+    # A card an older build pointed back at the first answer is repaired on the next check.
+    row = await card()
+    await upsert_records(
+        db,
+        collection="reattempts",
+        owner_id="one",
+        items=[
+            {
+                **row.data,
+                "question_id": "logged-first",
+                "id": row.external_id,
+                "expected_version": row.version,
+            }
+        ],
+    )
+    await db.commit()
+    for _ in range(2):
+        await recovery.reconcile_recovery(db, owner_id="one")
+        await db.commit()
+        assert (await card()).data["question_id"] == "logged-second"
+    cards = list(
+        await db.scalars(
+            select(Record).where(Record.owner_id == "one", Record.collection == "reattempts")
+        )
+    )
+    assert len(cards) == 1
 
 
 @pytest.mark.asyncio
