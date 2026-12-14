@@ -346,7 +346,8 @@ describe('historical PYQ session review', () => {
       )
     ).toBeInTheDocument();
 
-    expect(screen.getByRole('button', { name: 'Back to PYQ setup' })).toBeEnabled();
+    // A submitted exam is a test, so its report leads back to Previous tests.
+    expect(screen.getByRole('button', { name: 'Go to Previous tests' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Skip' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Finish' })).not.toBeInTheDocument();
   });

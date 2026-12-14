@@ -37,6 +37,13 @@ const SECTIONS: {
     localOnly: true
   },
   {
+    to: '/tests/previous',
+    label: 'Previous tests',
+    group: 'Study',
+    keywords: 'past tests taken history results score accuracy debrief mock analysis summary',
+    localOnly: true
+  },
+  {
     to: '/progress',
     label: 'Progress',
     group: 'Evidence',

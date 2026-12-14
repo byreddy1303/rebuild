@@ -58,7 +58,9 @@ export default function Shell() {
   const toggleNavCollapsed = useUiStore((s) => s.toggleNavCollapsed);
   const practiceFocus = useUiStore((s) => s.practiceFocus);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [category, section] = ROUTE_CONTEXT[`/${pathname.split('/')[1]}`] ?? ['Workspace', 'Study'];
+  // An imported test's debrief is opened from Tests → Previous tests.
+  const routeKey = pathname.startsWith('/mocks/analysis/') ? '/tests' : `/${pathname.split('/')[1]}`;
+  const [category, section] = ROUTE_CONTEXT[routeKey] ?? ['Workspace', 'Study'];
   const focusedSession =
     /\/session\/[^/]+\/solve$/.test(pathname) || /\/mocks\/[^/]+\/take$/.test(pathname);
   const minimalStudy = backendConfig.isLocal;

@@ -47,6 +47,7 @@ const Readiness = lazyWithRetry(() => import('@/pages/Readiness'));
 const Buddy = lazyWithRetry(() => import('@/pages/Buddy'));
 const Pyq = lazyWithRetry(() => import('@/pages/Pyq'));
 const TestSeries = lazyWithRetry(() => import('@/pages/TestSeries'));
+const PreviousTests = lazyWithRetry(() => import('@/pages/PreviousTests'));
 const TopperNotes = lazyWithRetry(() => import('@/pages/TopperNotes'));
 const LinearAlgebraLab = lazyWithRetry(() => import('@/pages/LinearAlgebraLab'));
 const LearningLibrary = lazyWithRetry(() => import('@/pages/LearningLibrary'));
@@ -114,6 +115,7 @@ export const router = routerFactory([
       { path: 'patterns', element: <Patterns /> },
       { path: 'pyq', element: <Pyq /> },
       { path: 'tests', element: <TestSeries /> },
+      { path: 'tests/previous', element: <PreviousTests /> },
       { path: 'planner', element: <Planner /> },
       { path: 'reattempts', element: <Reattempts /> },
       { path: 'reattempts/:reattemptId', element: <Reattempts /> },

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ChevronDown, Clock3, Play, Search } from 'lucide-react';
 import PageHeader from '@/components/layout/PageHeader';
+import PreviousTestsSection from '@/components/tests/PreviousTestsSection';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -225,10 +226,13 @@ export default function TestSeries() {
   };
 
   const header = (
-    <PageHeader
-      title="Tests"
-      description="Coaching test series imported on this computer. Each test runs as a timed exam with its own time limit."
-    />
+    <>
+      <PageHeader
+        title="Tests"
+        description="Coaching test series imported on this computer. Each test runs as a timed exam with its own time limit."
+      />
+      <PreviousTestsSection />
+    </>
   );
 
   if (error) {

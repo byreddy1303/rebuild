@@ -155,8 +155,13 @@ export default function SessionReview() {
 
   const ink = subjectInk(session.subject);
   const value = draft ?? session.insight ?? '';
-  const returnPath = session.kind === 'pyq' ? '/pyq' : '/';
-  const returnLabel = session.kind === 'pyq' ? 'Back to PYQ setup' : 'Go to dashboard';
+  const isExam = session.kind === 'pyq' && pyqSession?.config.mode === 'exam';
+  const returnPath = isExam ? '/tests/previous' : session.kind === 'pyq' ? '/pyq' : '/';
+  const returnLabel = isExam
+    ? 'Go to Previous tests'
+    : session.kind === 'pyq'
+      ? 'Back to PYQ setup'
+      : 'Go to dashboard';
   const pageTitle =
     session.kind === 'pyq'
       ? pyqSession?.config.mode === 'exam'
@@ -503,7 +508,9 @@ export default function SessionReview() {
               ) : null}
               <Button variant="primary" onClick={() => void finish()}>
                 {value.trim()
-                  ? session.kind === 'pyq'
+                  ? isExam
+                    ? 'Save takeaway and go to Previous tests'
+                    : session.kind === 'pyq'
                     ? 'Save takeaway & back to PYQ setup'
                     : 'Save takeaway & go to dashboard'
                   : returnLabel}

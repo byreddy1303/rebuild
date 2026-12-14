@@ -9,7 +9,9 @@ import { formatDate } from '@/lib/utils';
 import PageHeader from '@/components/layout/PageHeader';
 import { Card, CardBody, CardHeader } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
-import TestQuestionCapture from '@/components/learning/TestQuestionCapture';
+import TestResultBreakdown from '@/components/tests/TestResultBreakdown';
+import TestQuestionList from '@/components/tests/TestQuestionList';
+import type { BreakdownQuestion } from '@/lib/test-breakdown';
 
 const studyLinks = [
   ['/formulas', 'Formulas'],
@@ -55,8 +57,8 @@ function ConnectedTestAnalysis({ analysisId }: { analysisId: string }) {
   if (error)
     return (
       <div className="space-y-4">
-        <Link to="/mocks" className="text-accent">
-          Back to Mocks
+        <Link to="/tests/previous" className="text-accent">
+          Back to Previous tests
         </Link>
         <p role="alert" className="text-danger">
           {error}
@@ -78,21 +80,32 @@ function ConnectedTestAnalysis({ analysisId }: { analysisId: string }) {
   const reattempts = artifacts.reattempts ?? [];
   const mock = artifacts.mock_tests?.[0];
   const questionsById = new Map((artifacts.questions ?? []).map((item) => [item.id, item]));
+  const recordsByRef = new Map(
+    report.questions.flatMap((question) => {
+      const record = questionsById.get(report.artifact_maps.questions?.[question.ref] ?? '');
+      return record ? [[question.ref, record] as const] : [];
+    })
+  );
   const questionRefsById = new Map(
     Object.entries(report.artifact_maps.questions ?? {}).map(([ref, id]) => [id, ref])
   );
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <Link to="/mocks" className="inline-flex items-center gap-2 text-[13px] text-accent">
-        <ArrowLeft size={15} /> All tests
+      <Link
+        to="/tests/previous"
+        className="inline-flex min-h-[44px] items-center gap-2 text-[14px] text-accent"
+      >
+        <ArrowLeft size={15} aria-hidden /> Previous tests
       </Link>
       <PageHeader
         title={report.name}
         description={`Test review from ${formatDate(report.test_date, 'dd MMM yyyy')}`}
       />
       <div className="border-l-4 border-accent py-2 pl-5">
-        <p className="max-w-prose text-[16px] leading-relaxed"><MathText>{report.summary}</MathText></p>
+        <p className="max-w-prose text-[16px] leading-relaxed">
+          <MathText>{report.summary}</MathText>
+        </p>
         {mock && (
           <p className="mt-3 text-[13px] text-text-muted">
             Score {mock.total_marks}/{mock.max_marks} · {mock.correct} correct · {mock.wrong} wrong
@@ -125,13 +138,28 @@ function ConnectedTestAnalysis({ analysisId }: { analysisId: string }) {
         </div>
       </div>
 
+      <TestResultBreakdown
+        // Saved question rows carry the result, subject and reported time of each answer.
+        questions={(artifacts.questions ?? []) as unknown as BreakdownQuestion[]}
+        scoreSheet={mock}
+        questionCount={report.questions?.length}
+      />
+
+      <TestQuestionList
+        questions={report.questions}
+        recordsByRef={recordsByRef}
+        analysisId={analysisId}
+      />
+
       {(report.missing_information.length > 0 || report.unresolved.length > 0) && (
         <Card>
           <CardHeader title="Details to resolve" />
           <CardBody>
             <ul className="list-disc space-y-2 pl-5 text-[13px] text-text-muted">
               {[...report.missing_information, ...report.unresolved].map((item, index) => (
-                <li key={`${index}:${item}`}><MathText>{item}</MathText></li>
+                <li key={`${index}:${item}`}>
+                  <MathText>{item}</MathText>
+                </li>
               ))}
             </ul>
           </CardBody>
@@ -146,34 +174,6 @@ function ConnectedTestAnalysis({ analysisId }: { analysisId: string }) {
               <p className="max-w-prose whitespace-pre-wrap break-words text-[14px] leading-7">
                 <MathText>{report.full_analysis}</MathText>
               </p>
-            </CardBody>
-          </Card>
-          <Card>
-            <CardHeader
-              title="Captured questions"
-              aside={
-                <span className="text-[12px] text-text-faint">
-                  {report.questions.length}{' '}
-                  {report.questions.length === 1 ? 'question' : 'questions'}
-                </span>
-              }
-            />
-            <CardBody>
-              <div className="divide-y divide-border">
-                {report.questions.map((q) => (
-                  <TestQuestionCapture
-                    key={q.ref}
-                    question={q}
-                    record={questionsById.get(report.artifact_maps.questions[q.ref])}
-                    analysisId={analysisId}
-                  />
-                ))}
-              </div>
-              {report.questions.length === 0 && (
-                <p className="text-[13px] text-text-muted">
-                  No question text was included in this capture.
-                </p>
-              )}
             </CardBody>
           </Card>
           <Card>
@@ -192,7 +192,9 @@ function ConnectedTestAnalysis({ analysisId }: { analysisId: string }) {
                         <MathText>{source.title}</MathText>
                       </a>
                     ) : (
-                      <p className="text-[13px] font-medium"><MathText>{source.title}</MathText></p>
+                      <p className="text-[13px] font-medium">
+                        <MathText>{source.title}</MathText>
+                      </p>
                     )}
                     {source.excerpt && (
                       <p className="mt-2 whitespace-pre-wrap break-words text-[12px] leading-relaxed text-text-muted">
@@ -212,7 +214,9 @@ function ConnectedTestAnalysis({ analysisId }: { analysisId: string }) {
               {report.next_steps.length ? (
                 <ol className="list-decimal space-y-3 pl-5 text-[14px] leading-relaxed">
                   {report.next_steps.map((step, index) => (
-                    <li key={`${index}:${step}`}><MathText>{step}</MathText></li>
+                    <li key={`${index}:${step}`}>
+                      <MathText>{step}</MathText>
+                    </li>
                   ))}
                 </ol>
               ) : (
@@ -294,7 +298,9 @@ function ConnectedTestAnalysis({ analysisId }: { analysisId: string }) {
             empty="No formulas were captured."
             render={(item) => (
               <>
-                <p className="text-[14px] font-medium"><MathText>{item.name || ''}</MathText></p>
+                <p className="text-[14px] font-medium">
+                  <MathText>{item.name || ''}</MathText>
+                </p>
                 <MathText display math className="mt-2 text-[13px] leading-relaxed">
                   {item.expression || ''}
                 </MathText>
@@ -307,7 +313,9 @@ function ConnectedTestAnalysis({ analysisId }: { analysisId: string }) {
             empty="No recognition cues were captured."
             render={(item) => (
               <>
-                <p className="text-[14px] font-medium">When you see: <MathText>{item.phrase || ''}</MathText></p>
+                <p className="text-[14px] font-medium">
+                  When you see: <MathText>{item.phrase || ''}</MathText>
+                </p>
                 <p className="mt-2 whitespace-pre-wrap break-words text-[13px] text-text-muted">
                   Think: <MathText>{item.concept || ''}</MathText>
                 </p>
