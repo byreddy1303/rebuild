@@ -111,6 +111,7 @@ import {
 } from '@/components/reattempts/RecoveryHousekeeping';
 import { Empty } from '@/components/ui/Empty';
 import { Textarea } from '@/components/ui/Textarea';
+import DebriefEntry from '@/components/debrief/DebriefEntry';
 import '@/reattempt.css';
 
 const RUNGS: ReattemptStage[] = ['D3', 'D10', 'D30'];
@@ -3483,6 +3484,8 @@ export default function Reattempts() {
           ))}
         </dl>
       </section>
+
+      {backendConfig.isLocal ? <DebriefEntry /> : null}
 
       {userId && learningItems ? (
         <>

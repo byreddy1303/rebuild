@@ -44,6 +44,13 @@ const SECTIONS: {
     localOnly: true
   },
   {
+    to: '/reattempts/debrief',
+    label: 'Debrief',
+    group: 'Mistakes',
+    keywords: "re-attempt walkthrough explain basics similar questions today's mistakes",
+    localOnly: true
+  },
+  {
     to: '/practice-lab',
     label: 'Practice packs',
     group: 'Mistakes',

@@ -15,6 +15,7 @@ from app.api.routes import (
     practice_coach,
     pyq_catalog,
     realtime,
+    reattempt_debrief,
     records,
     recovery,
     revision_pack,
@@ -67,3 +68,6 @@ root_router.include_router(health.router)
 api_router.include_router(skill_coach.router, prefix="/skill-coach", tags=["local-skills"])
 api_router.include_router(practice_coach.router, prefix="/practice-coach", tags=["local-practice"])
 api_router.include_router(study_goal.router, prefix="/study-goal", tags=["local-study-goal"])
+api_router.include_router(
+    reattempt_debrief.router, prefix="/reattempt-debrief", tags=["local-reattempt-debrief"]
+)

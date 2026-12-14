@@ -34,6 +34,7 @@ const Journal = lazyWithRetry(() => import('@/pages/Journal'));
 const Patterns = lazyWithRetry(() => import('@/pages/Patterns'));
 const Planner = lazyWithRetry(() => import('@/pages/Planner'));
 const Reattempts = lazyWithRetry(() => import('@/pages/Reattempts'));
+const Debrief = lazyWithRetry(() => import('@/pages/Debrief'));
 const WeeklyReview = lazyWithRetry(() => import('@/pages/WeeklyReview'));
 const Heatmap = lazyWithRetry(() => import('@/pages/Heatmap'));
 const Calibration = lazyWithRetry(() => import('@/pages/Calibration'));
@@ -116,6 +117,9 @@ export const router = routerFactory([
       { path: 'planner', element: <Planner /> },
       { path: 'reattempts', element: <Reattempts /> },
       { path: 'reattempts/:reattemptId', element: <Reattempts /> },
+      { path: 'reattempts/debrief', element: <Debrief /> },
+      { path: 'reattempts/debrief/:day', element: <Debrief /> },
+      { path: 'reattempts/debrief/:day/:questionUid', element: <Debrief /> },
       { path: 'weekly-review', element: <WeeklyReview /> },
       { path: 'heatmap', element: <Heatmap /> },
       { path: 'calibration', element: <Calibration /> },
