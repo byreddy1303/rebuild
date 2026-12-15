@@ -7,9 +7,12 @@ import {
   previousTestsFromExams,
   previousTestsFromImports,
   previousTestsFromLoggedMocks,
+  previousTestsFromPracticeSets,
   sortPreviousTests,
-  type PreviousTest
+  type PreviousTest,
+  type PyqLabels
 } from '@/lib/previous-tests';
+import { loadPyqManifest } from '@/lib/pyq';
 import type { TestAnalysisList, TestAnalysisSummary } from '@/lib/test-analysis';
 import { loadTestSeriesIndex, type TestSeriesKind } from '@/lib/test-series';
 import { useSyncStatusStore } from '@/stores/sync-status';
@@ -41,7 +44,7 @@ export interface PreviousTestsState {
   retryImports: () => void;
 }
 
-/** Every finished test: exams taken here, imported test reviews and logged mock scores. */
+/** Every finished test: exams and practice sets taken here, imported reviews, logged scores. */
 export function usePreviousTests(): PreviousTestsState {
   const { userId, profile } = useAuth();
   const timeZone = profile?.timezone ?? 'Asia/Kolkata';
@@ -49,6 +52,7 @@ export function usePreviousTests(): PreviousTestsState {
   const [importsError, setImportsError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   const [seriesKinds, setSeriesKinds] = useState<Map<string, TestSeriesKind>>(() => new Map());
+  const [pyqLabels, setPyqLabels] = useState<PyqLabels>({});
   // Until the first download of saved records finishes, a test would look unrecorded.
   const firstLoad = useSyncStatusStore((state) => state.syncing && state.lastSyncedAt === null);
 
@@ -93,6 +97,25 @@ export function usePreviousTests(): PreviousTestsState {
         if (active) setSeriesKinds(new Map(index.tests.map((test) => [test.key, test.kind])));
       })
       .catch(() => undefined);
+    // Subject and topic names for practice-set titles; saved questions cover most of them.
+    loadPyqManifest()
+      .then((manifest) => {
+        if (!active) return;
+        const subjects = new Map<string, string>();
+        const topics = new Map<string, string>();
+        const books = new Map<string, string>();
+        for (const book of manifest.books) {
+          books.set(book.slug, book.shortLabel || book.label);
+          for (const subject of book.subjects) {
+            if (!subjects.has(subject.slug)) subjects.set(subject.slug, subject.label);
+            for (const topic of subject.topics) {
+              if (!topics.has(topic.slug)) topics.set(topic.slug, topic.label);
+            }
+          }
+        }
+        setPyqLabels({ subjects, topics, books });
+      })
+      .catch(() => undefined);
     return () => {
       active = false;
     };
@@ -104,12 +127,16 @@ export function usePreviousTests(): PreviousTestsState {
       timeZone,
       seriesKinds
     });
+    const practice = previousTestsFromPracticeSets(records.sessions, records.attempts, {
+      timeZone,
+      labels: pyqLabels
+    });
     const imported = analyses
       ? previousTestsFromImports(analyses, records.logSessions, records.questions, records.mocks)
       : [];
     const logged = previousTestsFromLoggedMocks(records.mocks);
-    return sortPreviousTests([...exams, ...imported, ...logged], 'newest');
-  }, [analyses, firstLoad, records, seriesKinds, timeZone]);
+    return sortPreviousTests([...exams, ...practice, ...imported, ...logged], 'newest');
+  }, [analyses, firstLoad, pyqLabels, records, seriesKinds, timeZone]);
 
   return {
     tests,

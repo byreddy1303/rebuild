@@ -43,6 +43,12 @@ export function notRecordedText(test: PreviousTest): string | null {
   return `${test.notRecorded} ${test.notRecorded === 1 ? 'result' : 'results'} not recorded`;
 }
 
+/** A practice set ended early: "17 of 58 left unanswered". */
+export function notAnsweredText(test: PreviousTest): string | null {
+  if (test.notAnswered === 0) return null;
+  return `${test.notAnswered} of ${test.questions} left unanswered`;
+}
+
 /** One sentence of facts for a narrow row: score, then right, wrong and skipped. */
 export function factsSentence(test: PreviousTest): string {
   const parts: string[] = [];
@@ -50,6 +56,10 @@ export function factsSentence(test: PreviousTest): string {
   if (score) parts.push(`Score ${score.replace(' / ', ' of ')}.`);
   if (recordedCount(test) > 0) {
     parts.push(`${test.correct} right, ${test.wrong} wrong, ${test.skipped} skipped.`);
+    const unanswered = notAnsweredText(test);
+    if (unanswered) parts.push(`${unanswered}.`);
+  } else if (test.notAnswered === test.questions) {
+    parts.push(`${test.questions} questions, none answered.`);
   } else {
     parts.push(`${test.questions} questions, answers not recorded.`);
   }

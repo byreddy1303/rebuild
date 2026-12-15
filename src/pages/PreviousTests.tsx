@@ -9,6 +9,7 @@ import {
   dateText,
   factsSentence,
   kindLine,
+  notAnsweredText,
   notRecordedText,
   recordedCount,
   scoreText,
@@ -124,7 +125,7 @@ export default function PreviousTests() {
       </nav>
       <PageHeader
         title="Previous tests"
-        description="Every test you have finished, newest first. Open one to see its score, time and debrief."
+        description="Every test and PYQ practice set you have finished, newest first. Open one to see its results, time and questions."
       />
 
       {importsError ? (
@@ -371,6 +372,7 @@ function TestsTable({
           {group.tests.map((test) => {
             const recorded = recordedCount(test) > 0;
             const missing = notRecordedText(test);
+            const unanswered = notAnsweredText(test);
             const accuracy = accuracyText(test);
             return (
               <tr
@@ -388,10 +390,19 @@ function TestsTable({
                   </Link>
                   <span className="ptests-sub">{kindLine(test)}</span>
                   {missing ? <span className="ptests-sub">{missing}</span> : null}
+                  {unanswered ? <span className="ptests-sub">{unanswered}</span> : null}
                 </td>
                 <td>{dateText(test)}</td>
                 <td className="ptests-strong">
-                  {scoreText(test) ?? <Dash label="No score saved" />}
+                  {scoreText(test) ?? (
+                    <Dash
+                      label={
+                        test.source === 'practice'
+                          ? 'Practice sets have no score'
+                          : 'No score saved'
+                      }
+                    />
+                  )}
                 </td>
                 <td>{recorded ? test.correct : <Dash label="Not recorded" />}</td>
                 <td>{recorded ? test.wrong : <Dash label="Not recorded" />}</td>

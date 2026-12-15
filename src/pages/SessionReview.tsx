@@ -1,7 +1,7 @@
 // Session review (F2.4): outcome summary, patterns hit, time distribution,
 // and an optional single-sentence takeaway with an explicit return destination.
 import { useMemo, useState } from 'react';
-import { Navigate, useNavigate, useParams } from 'react-router-dom';
+import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useLiveQuery } from '@/lib/db-hooks';
 import { motion } from 'motion/react';
 import { Pencil } from 'lucide-react';
@@ -48,6 +48,9 @@ const TONE_TEXT: Record<'ok' | 'slow' | 'guess' | 'wrong', string> = {
 
 export default function SessionReview() {
   const { id = '' } = useParams();
+  // Opened from Previous tests: go back there rather than to the PYQ setup.
+  const [searchParams] = useSearchParams();
+  const fromTests = searchParams.get('from') === 'tests';
   const navigate = useNavigate();
   const { profile } = useAuth();
   const timeZone = profile?.timezone ?? 'Asia/Kolkata';
@@ -156,8 +159,9 @@ export default function SessionReview() {
   const ink = subjectInk(session.subject);
   const value = draft ?? session.insight ?? '';
   const isExam = session.kind === 'pyq' && pyqSession?.config.mode === 'exam';
-  const returnPath = isExam ? '/tests/previous' : session.kind === 'pyq' ? '/pyq' : '/';
-  const returnLabel = isExam
+  const toTests = isExam || (session.kind === 'pyq' && fromTests);
+  const returnPath = toTests ? '/tests/previous' : session.kind === 'pyq' ? '/pyq' : '/';
+  const returnLabel = toTests
     ? 'Go to Previous tests'
     : session.kind === 'pyq'
       ? 'Back to PYQ setup'
@@ -226,13 +230,26 @@ export default function SessionReview() {
         </div>
       </div>
 
-      {session.kind === 'pyq' && pyqSession && apiConfigured ? <>
-        <MemoryPracticeResult session={pyqSession} attempts={pyqAttempts} />
-        <PostExamReview session={pyqSession} attempts={pyqAttempts} answersAlreadyVisible={showAnswerReport || questions.length > 0 || pyqSession.config.mode !== 'exam'} />
-        {pyqSession.config.mode === 'exam' && <Button onClick={() => setShowAnswerReport(true)} disabled={showAnswerReport}>Show detailed score and answer report</Button>}
-      </> : null}
+      {session.kind === 'pyq' && pyqSession && apiConfigured ? (
+        <>
+          <MemoryPracticeResult session={pyqSession} attempts={pyqAttempts} />
+          <PostExamReview
+            session={pyqSession}
+            attempts={pyqAttempts}
+            answersAlreadyVisible={
+              showAnswerReport || questions.length > 0 || pyqSession.config.mode !== 'exam'
+            }
+          />
+          {pyqSession.config.mode === 'exam' && (
+            <Button onClick={() => setShowAnswerReport(true)} disabled={showAnswerReport}>
+              Show detailed score and answer report
+            </Button>
+          )}
+        </>
+      ) : null}
 
-      {session.kind === 'pyq' && (pyqSession?.config.mode !== 'exam' || showAnswerReport || !apiConfigured) ? (
+      {session.kind === 'pyq' &&
+      (pyqSession?.config.mode !== 'exam' || showAnswerReport || !apiConfigured) ? (
         pyqSession ? (
           <>
             {pyqSession.config.testSeries ? (
@@ -508,11 +525,11 @@ export default function SessionReview() {
               ) : null}
               <Button variant="primary" onClick={() => void finish()}>
                 {value.trim()
-                  ? isExam
+                  ? toTests
                     ? 'Save takeaway and go to Previous tests'
                     : session.kind === 'pyq'
-                    ? 'Save takeaway & back to PYQ setup'
-                    : 'Save takeaway & go to dashboard'
+                      ? 'Save takeaway & back to PYQ setup'
+                      : 'Save takeaway & go to dashboard'
                   : returnLabel}
               </Button>
             </div>

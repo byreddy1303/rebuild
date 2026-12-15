@@ -1,7 +1,8 @@
-// Previous tests: every test the learner has finished, from three places, as one history.
+// Previous tests: every test the learner has finished, from four places, as one history.
 //
 // - Exams taken in rebuild (coaching tests and PYQ exams): a completed exam-mode PYQ session.
 //   Its debrief is the session report.
+// - PYQ practice sets: a completed practice-mode PYQ session, also with its session report.
 // - Test reviews imported from screenshots: a saved test analysis, its log session and the
 //   question rows saved with it. Its debrief is the test analysis page.
 // - Mock scores logged by hand on the Mock tests page.
@@ -26,13 +27,15 @@ export {
   type QuestionResult
 } from '@/lib/test-breakdown';
 
-export type PreviousTestKind = 'full' | 'subject' | 'topic' | 'other';
-export type PreviousTestSource = 'exam' | 'imported' | 'logged';
+export type PreviousTestKind = 'full' | 'subject' | 'topic' | 'practice' | 'other';
+export type PreviousTestSource = 'exam' | 'practice' | 'imported' | 'logged';
 
+// Key order is the order of the type filter.
 export const PREVIOUS_TEST_KIND_LABELS: Record<PreviousTestKind, string> = {
   full: 'Full mocks',
   subject: 'Subject tests',
   topic: 'Topic tests',
+  practice: 'PYQ practice sets',
   other: 'Other tests'
 };
 
@@ -40,6 +43,7 @@ export const PREVIOUS_TEST_KIND_SINGULAR: Record<PreviousTestKind, string> = {
   full: 'Full mock',
   subject: 'Subject test',
   topic: 'Topic test',
+  practice: 'Practice set',
   other: 'Other test'
 };
 
@@ -61,6 +65,11 @@ export interface PreviousTest {
   skipped: number;
   /** Questions whose result was not saved. */
   notRecorded: number;
+  /**
+   * Practice sets only: questions still unanswered when the set was ended. An exam counts
+   * these as skipped, because the paper was submitted with them blank.
+   */
+  notAnswered: number;
   score: number | null;
   maxMarks: number | null;
   timeSec: number | null;
@@ -165,10 +174,103 @@ export function previousTestsFromExams(
         wrong: summary.wrong,
         skipped: summary.skipped + summary.notSubmitted,
         notRecorded: summary.unscorable + summary.notEvaluated,
+        notAnswered: 0,
         score: scored ? summary.resultantMarks : null,
         maxMarks: series?.maxMarks ?? (scored ? summary.knownMaxMarks : null),
         timeSec: summary.elapsedSec > 0 ? summary.elapsedSec : null,
         href: `/session/${session.id}/review`
+      };
+    });
+}
+
+export interface PyqLabels {
+  subjects?: ReadonlyMap<string, string>;
+  topics?: ReadonlyMap<string, string>;
+  books?: ReadonlyMap<string, string>;
+}
+
+/** "Normal Form", "A and B", "A, B and 2 more". */
+function topicsPhrase(labels: readonly string[]): string {
+  if (labels.length <= 1) return labels[0] ?? '';
+  if (labels.length === 2) return `${labels[0]} and ${labels[1]}`;
+  return `${labels[0]}, ${labels[1]} and ${labels.length - 2} more`;
+}
+
+/** "er-model" → "Er model", only when no saved label exists. */
+function readableSlug(slug: string): string {
+  const words = slug.replaceAll('-', ' ').trim();
+  return words ? words[0].toUpperCase() + words.slice(1) : slug;
+}
+
+/** Finished PYQ practice sets. Each opens its session report, returning to Previous tests. */
+export function previousTestsFromPracticeSets(
+  sessions: readonly PyqSessionRow[],
+  attempts: readonly PyqAttemptRow[],
+  options: { timeZone: string; labels?: PyqLabels }
+): PreviousTest[] {
+  const attemptsBySession = new Map<string, PyqAttemptRow[]>();
+  const subjectLabels = new Map(options.labels?.subjects);
+  const topicLabels = new Map(options.labels?.topics);
+  for (const attempt of attempts) {
+    // Saved questions carry their own labels; the manifest fills in the rest.
+    const snapshot = attempt.question_snapshot;
+    if (snapshot?.subject_slug && snapshot.subject && !subjectLabels.has(snapshot.subject_slug)) {
+      subjectLabels.set(snapshot.subject_slug, snapshot.subject);
+    }
+    if (snapshot?.topic_slug && snapshot.topic && !topicLabels.has(snapshot.topic_slug)) {
+      topicLabels.set(snapshot.topic_slug, snapshot.topic);
+    }
+    if (!attempt.pyq_session_id) continue;
+    const list = attemptsBySession.get(attempt.pyq_session_id) ?? [];
+    list.push(attempt);
+    attemptsBySession.set(attempt.pyq_session_id, list);
+  }
+
+  return sessions
+    .filter((session) => session.config.mode !== 'exam' && session.status === 'completed')
+    .map((session): PreviousTest => {
+      const own = attemptsBySession.get(session.id) ?? [];
+      const summary = buildPyqSessionSummary(session, own);
+      // Dated by the day it was started, as its report is; a set can run past midnight.
+      const startedAt = session.started_at || session.completed_at || session.updated_at;
+      const { subjectSlug, subjectSlugs } = session.config;
+      const subjects =
+        subjectSlug !== 'all'
+          ? [subjectSlug]
+          : (subjectSlugs ?? []).filter((slug) => slug && slug !== 'all');
+      const subject = subjects.length
+        ? subjects.map((slug) => subjectLabels.get(slug) ?? readableSlug(slug)).join(' and ')
+        : 'Mixed subjects';
+      const topics = (session.config.topicSlug ?? 'all')
+        .split(',')
+        .map((slug) => slug.trim())
+        .filter((slug) => slug && slug !== 'all')
+        .map((slug) => topicLabels.get(slug) ?? readableSlug(slug));
+      // The main GATE book reads as exams do; other books by their own short name.
+      const bookSlug = session.config.bookSlug ?? 'gate-cse';
+      const book =
+        bookSlug === 'gate-cse'
+          ? 'GATE PYQs'
+          : (options.labels?.books?.get(bookSlug) ?? 'the PYQ bank');
+      return {
+        id: `practice:${session.id}`,
+        source: 'practice',
+        title: topics.length ? `${subject}: ${topicsPhrase(topics)}` : subject,
+        origin: `from ${book}`,
+        kind: 'practice',
+        date: calendarDateInTimeZone(startedAt, options.timeZone),
+        sortKey: startedAt,
+        questions: summary.totalQuestions,
+        correct: summary.correct + summary.bonus,
+        wrong: summary.wrong,
+        skipped: summary.skipped,
+        notRecorded: summary.unscorable + summary.notEvaluated,
+        notAnswered: summary.notSubmitted,
+        // Practice has no paper total; accuracy is its result.
+        score: null,
+        maxMarks: null,
+        timeSec: summary.elapsedSec > 0 ? summary.elapsedSec : null,
+        href: `/session/${session.id}/review?from=tests`
       };
     });
 }
@@ -243,6 +345,7 @@ export function previousTestsFromImports(
       sortKey: analysis.test_date,
       questions: count,
       ...counts,
+      notAnswered: 0,
       score: mock ? mock.total_marks : null,
       maxMarks: mock ? mock.max_marks : null,
       timeSec: mock?.duration_min ? mock.duration_min * 60 : breakdown.timeSec,
@@ -271,6 +374,7 @@ export function previousTestsFromLoggedMocks(mocks: readonly LinkedMock[]): Prev
       wrong: mock.wrong,
       skipped: mock.skipped,
       notRecorded: Math.max(0, mock.total_questions - mock.correct - mock.wrong - mock.skipped),
+      notAnswered: 0,
       score: mock.total_marks,
       maxMarks: mock.max_marks,
       timeSec: mock.duration_min > 0 ? mock.duration_min * 60 : null,

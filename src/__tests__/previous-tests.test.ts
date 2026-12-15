@@ -17,12 +17,13 @@ import {
   previousTestsFromExams,
   previousTestsFromImports,
   previousTestsFromLoggedMocks,
+  previousTestsFromPracticeSets,
   questionResult,
   sortPreviousTests,
   type BreakdownQuestion,
   type PreviousTest
 } from '@/lib/previous-tests';
-import type { MockTestRow, PyqSessionConfig, PyqSessionRow } from '@/types';
+import type { MockTestRow, PyqAttemptRow, PyqSessionConfig, PyqSessionRow } from '@/types';
 
 // Synthetic rows only: no study records or coaching content belong in tests.
 const START_MS = Date.parse('2026-12-10T04:30:00.000Z');
@@ -115,6 +116,7 @@ function entry(overrides: Partial<PreviousTest>): PreviousTest {
     wrong: 5,
     skipped: 0,
     notRecorded: 0,
+    notAnswered: 0,
     score: null,
     maxMarks: null,
     timeSec: null,
@@ -391,5 +393,159 @@ describe('organizing previous tests', () => {
     expect(formatDuration(2_280)).toBe('38 min');
     expect(formatDuration(9_628)).toBe('2 h 40 min');
     expect(formatDuration(7_200)).toBe('2 h');
+  });
+});
+
+function practiceSession(overrides: Partial<PyqSessionRow> = {}): PyqSessionRow {
+  return {
+    id: 'practice-1',
+    user_id: 'user-1',
+    bank_version: 'bank-1',
+    config: {
+      ...baseConfig,
+      bookSlug: 'gate-cse',
+      subjectSlug: 'databases',
+      topicSlug: 'normal-form,er-model,indexing',
+      mode: 'practice'
+    },
+    question_uids: ['p1', 'p2', 'p3', 'p4', 'p5'],
+    completed_question_uids: ['p1', 'p2', 'p3'],
+    current_index: 3,
+    completed_count: 3,
+    elapsed_sec: 600,
+    status: 'completed',
+    started_at: '2026-12-14T11:30:00.000Z',
+    completed_at: '2026-12-14T11:40:00.000Z',
+    created_at: '2026-12-14T11:30:00.000Z',
+    updated_at: '2026-12-14T11:40:00.000Z',
+    ...overrides
+  } as PyqSessionRow;
+}
+
+function practiceAttempt(
+  questionUid: string,
+  result: 'right' | 'wrong' | 'skip',
+  topic: [slug: string, label: string] = ['normal-form', 'Normal Form']
+): PyqAttemptRow {
+  return {
+    id: `attempt-${questionUid}`,
+    user_id: 'user-1',
+    pyq_session_id: 'practice-1',
+    question_uid: questionUid,
+    subject: 'databases',
+    year: 2020,
+    attempt_number: 1,
+    selected_answer: result === 'skip' ? null : 'A',
+    correct_answer: 'A',
+    capture_version: 3,
+    question_snapshot: {
+      question_uid: questionUid,
+      year: 2020,
+      set: 1,
+      number: '1',
+      paper_label: 'GATE CSE 2020',
+      subject: 'Database Management System',
+      subject_slug: 'databases',
+      topic: topic[1],
+      topic_slug: topic[0],
+      subtopics: [],
+      marks: 1,
+      type: 'MCQ',
+      tolerance: null,
+      answer_status: 'available',
+      answer_source: null,
+      html: '<p>synthetic</p>',
+      source_url: 'https://example.test'
+    },
+    answer_status: 'available',
+    screenshot_url: null,
+    mark_decision: result === 'skip' ? 'SKIP' : 'MARK',
+    mark_correct: result === 'skip' ? null : result === 'right',
+    question_started_at: null,
+    time_spent_ms: 60_000,
+    time_spent_sec: 60,
+    bank_version: 'bank-1',
+    attempted_at: '2026-12-14T11:35:00.000Z'
+  } as PyqAttemptRow;
+}
+
+describe('PYQ practice sets', () => {
+  const attempts = [
+    practiceAttempt('p1', 'right'),
+    practiceAttempt('p2', 'wrong', ['er-model', 'ER Model']),
+    practiceAttempt('p3', 'skip')
+  ];
+
+  it('lists a finished set with its own type, results and the questions left unanswered', () => {
+    const [test] = previousTestsFromPracticeSets([practiceSession()], attempts, {
+      timeZone: 'Asia/Kolkata'
+    });
+    expect(test).toMatchObject({
+      id: 'practice:practice-1',
+      source: 'practice',
+      kind: 'practice',
+      title: 'Database Management System: Normal Form, ER Model and 1 more',
+      origin: 'from GATE PYQs',
+      date: '2026-12-14',
+      questions: 5,
+      correct: 1,
+      wrong: 1,
+      skipped: 1,
+      notAnswered: 2,
+      notRecorded: 0,
+      score: null,
+      href: '/session/practice-1/review?from=tests'
+    });
+    expect(previousTestAccuracy(test)).toBe(0.5);
+  });
+
+  it('uses manifest names for subjects, topics and other books', () => {
+    const session = practiceSession();
+    session.config = { ...session.config, bookSlug: 'gate-it' };
+    const [test] = previousTestsFromPracticeSets([session], attempts, {
+      timeZone: 'Asia/Kolkata',
+      labels: {
+        subjects: new Map([['databases', 'Databases']]),
+        topics: new Map([['indexing', 'Indexing']]),
+        books: new Map([['gate-it', 'GATE IT']])
+      }
+    });
+    expect(test.title).toBe('Databases: Normal Form, ER Model and 1 more');
+    expect(test.origin).toBe('from GATE IT');
+  });
+
+  it('dates a set by the day it was started, like its report', () => {
+    const [test] = previousTestsFromPracticeSets(
+      [
+        practiceSession({
+          started_at: '2026-12-14T17:47:00.000Z',
+          completed_at: '2026-12-14T19:33:00.000Z'
+        })
+      ],
+      attempts,
+      { timeZone: 'Asia/Kolkata' }
+    );
+    // 23:17 on 14 Dec to 01:03 on 15 Dec in India.
+    expect(test.date).toBe('2026-12-14');
+  });
+
+  it('leaves out exams and sets that were paused or abandoned', () => {
+    const tests = previousTestsFromPracticeSets(
+      [
+        practiceSession({ id: 'paused', status: 'paused' }),
+        practiceSession({ id: 'abandoned', status: 'abandoned' }),
+        practiceSession({ id: 'exam', config: { ...baseConfig, mode: 'exam' } })
+      ],
+      attempts,
+      { timeZone: 'Asia/Kolkata' }
+    );
+    expect(tests).toEqual([]);
+  });
+
+  it('filters by the practice type', () => {
+    const tests = [entry({ id: 'a', kind: 'practice' }), entry({ id: 'b', kind: 'topic' })];
+    expect(
+      filterPreviousTests(tests, { search: '', kind: 'practice', sort: 'newest' }).map((t) => t.id)
+    ).toEqual(['a']);
   });
 });

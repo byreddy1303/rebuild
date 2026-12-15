@@ -40,7 +40,8 @@ const SECTIONS: {
     to: '/tests/previous',
     label: 'Previous tests',
     group: 'Study',
-    keywords: 'past tests taken history results score accuracy debrief mock analysis summary',
+    keywords:
+      'past tests taken history results score accuracy debrief mock analysis summary pyq practice sets',
     localOnly: true
   },
   {

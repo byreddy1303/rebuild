@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { db } from '@/lib/db';
 import {
@@ -249,6 +249,20 @@ describe('historical PYQ session review', () => {
     const paperLedger = screen.getByRole('region', { name: 'Paper ledger' });
     expect(within(paperLedger).getByText('Time taken').closest('div')).toHaveTextContent('00:12');
     expect(await db.pyq_attempts.count()).toBe(1);
+    // Opened from Practice, the report goes back to the PYQ setup.
+    expect(screen.getByRole('button', { name: 'Back to PYQ setup' })).toBeEnabled();
+
+    // Opened from Previous tests, it goes back there instead.
+    cleanup();
+    render(
+      <MemoryRouter initialEntries={[`/session/${session.id}/review?from=tests`]}>
+        <Routes>
+          <Route path="/session/:id/review" element={<SessionReview />} />
+        </Routes>
+      </MemoryRouter>
+    );
+    await screen.findByRole('heading', { name: 'Practice session complete' });
+    expect(screen.getByRole('button', { name: 'Go to Previous tests' })).toBeEnabled();
   });
 
   it('renders the detailed report from immutable PYQ receipts without Journal rows', async () => {
