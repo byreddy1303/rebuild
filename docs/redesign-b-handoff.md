@@ -23,6 +23,9 @@ come before anything here.
   (commit 18146bb; old apps in `app-backups/rebuild-before-step8-20261212.app` and
   `rebuild-before-seedfix-20261212.app`, database backup
   `backups/rebuild_before_rename_20261212-013853.db`).
+  The latest reinstall was on 2026-12-15 with Previous tests (commit a1413da; old app in
+  `app-backups/rebuild-before-previous-tests-20261215.app`, database backup
+  `backups/rebuild_before_previous_tests_20261215-092601.db`).
 - The project was renamed from HETU to rebuild on 2026-12-12: the GitHub repository is now
   `byreddy1303/rebuild`, the data folder `~/Library/Application Support/rebuild` with `rebuild.db`,
   the bundle id `com.rebuild.app`. Names outside this Mac keep "hetu" because renaming them would
