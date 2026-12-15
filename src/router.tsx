@@ -122,6 +122,8 @@ export const router = routerFactory([
       { path: 'reattempts/debrief', element: <Debrief /> },
       { path: 'reattempts/debrief/:day', element: <Debrief /> },
       { path: 'reattempts/debrief/:day/:questionUid', element: <Debrief /> },
+      { path: 'reattempts/debrief/tests/:testId', element: <Debrief /> },
+      { path: 'reattempts/debrief/tests/:testId/:questionUid', element: <Debrief /> },
       { path: 'weekly-review', element: <WeeklyReview /> },
       { path: 'heatmap', element: <Heatmap /> },
       { path: 'calibration', element: <Calibration /> },

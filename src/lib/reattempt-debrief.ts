@@ -38,7 +38,8 @@ export interface DebriefReattempt {
   day: string;
   attempted_at: string;
   question_uid: string;
-  reattempt_id: string;
+  /** None for an answer given in a test rather than a re-attempt. */
+  reattempt_id: string | null;
   round: number | null;
   paper_label: string;
   question_number: string | null;
@@ -121,15 +122,26 @@ export interface SimilarResult {
   time_spent_sec: number | null;
   key: DebriefAnswer;
   tolerance: number | null;
+  /** What the question tests. Older questions have none. */
+  idea: string | null;
   explanation: string;
+  /** Why each choice is right or wrong, in order. MCQ and MSQ only. */
+  choice_notes: string[] | null;
+  trap: string | null;
   checked_by: string;
 }
+
+export type SimilarKind =
+  'recognition' | 'application' | 'boundary' | 'nuance' | 'approach' | 'reverse';
+export type SimilarDifficulty = 'moderate' | 'hard' | 'toughest';
 
 export interface SimilarQuestion {
   id: string;
   position: number;
   type: DebriefType;
-  kind: 'recognition' | 'application' | 'boundary';
+  kind: SimilarKind;
+  /** Older questions were written before levels and have none. */
+  difficulty: SimilarDifficulty | null;
   prompt: string;
   choices: string[] | null;
   unit: string | null;
@@ -137,31 +149,73 @@ export interface SimilarQuestion {
   result: SimilarResult | null;
 }
 
+export interface WalkthroughStep {
+  title: string;
+  work: string;
+  why: string | null;
+}
+
+/** Walkthroughs written before 15 December have plain steps and none of the optional parts. */
 export interface Walkthrough {
   question_uid: string;
   title: string;
   question_text: string | null;
+  intuition?: string | null;
   basics: { name: string; body: string }[];
+  notation?: { symbol: string; meaning: string }[] | null;
   build_up: string;
-  steps: string[];
+  steps: (string | WalkthroughStep)[];
   answer: string;
+  cross_check?: string | null;
+  nuances?: string[] | null;
   likely_slip: { your_answer: string; hypothesis: string } | null;
   remember: string[];
   provenance: string;
   created_at: string;
   updated_at: string;
+  revised_at?: string | null;
   similar: SimilarQuestion[];
   feeling: DebriefFeeling | null;
 }
 
 export interface DebriefQuestion {
   day: string;
+  /** The re-attempt, or for a question opened from a test, the answer given in it. */
   reattempt: DebriefReattempt;
-  /** Every re-attempt of this question, newest first. */
+  /** Every re-attempt of this question, newest first; for a test, the test's answer. */
   history: DebriefReattempt[];
   walkthrough: Walkthrough | null;
   walkthrough_state: WalkthroughState;
   next_check_at: string | null;
+  hold: string | null;
+  /** Set when the question was opened from a finished test. */
+  test?: DebriefTestSummary | null;
+}
+
+/** A finished PYQ practice set or exam. */
+export interface DebriefTestSummary {
+  test_id: string;
+  subject: string;
+  /** Topic names in lower case; empty when the test covered every topic. */
+  topics: string[];
+  mode: 'practice' | 'exam';
+  day: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+}
+
+export interface DebriefTestListing extends DebriefTestSummary {
+  counts: DebriefCounts;
+  /** Answers that were wrong, unsure or skipped. */
+  needing: number;
+  ready: number;
+  done: number;
+}
+
+export interface DebriefTest extends DebriefTestSummary {
+  counts: DebriefCounts;
+  /** The test's wrong, unsure and skipped answers, in paper order. */
+  items: DebriefItem[];
   hold: string | null;
 }
 
@@ -178,6 +232,12 @@ export const debriefApi = {
   question: (questionUid: string, day?: string) =>
     apiRequest<DebriefQuestion>(
       `${BASE}/questions/${uid(questionUid)}${day ? `?day=${encodeURIComponent(day)}` : ''}`
+    ),
+  tests: () => apiRequest<DebriefTestListing[]>(`${BASE}/tests`),
+  test: (testId: string) => apiRequest<DebriefTest>(`${BASE}/tests/${encodeURIComponent(testId)}`),
+  testQuestion: (testId: string, questionUid: string) =>
+    apiRequest<DebriefQuestion>(
+      `${BASE}/tests/${encodeURIComponent(testId)}/questions/${uid(questionUid)}`
     ),
   answer: (
     similarId: string,
@@ -200,7 +260,11 @@ const keys = {
   days: () => [...keys.all, 'days'] as const,
   day: (day: string) => [...keys.all, 'day', day] as const,
   question: (questionUid: string, day?: string) =>
-    [...keys.all, 'question', questionUid, day ?? ''] as const
+    [...keys.all, 'question', questionUid, day ?? ''] as const,
+  tests: () => [...keys.all, 'tests'] as const,
+  test: (testId: string) => [...keys.all, 'test', testId] as const,
+  testQuestion: (testId: string, questionUid: string) =>
+    [...keys.all, 'test', testId, questionUid] as const
 };
 
 export function useDebriefDays() {
@@ -219,10 +283,24 @@ export function useDebriefDay(day: string) {
   });
 }
 
-export function useDebriefQuestion(questionUid: string, day?: string) {
+/** One question: from a day's re-attempts, or from a finished test when `testId` is given. */
+export function useDebriefQuestion(questionUid: string, day?: string, testId?: string) {
   return useQuery({
-    queryKey: keys.question(questionUid, day),
-    queryFn: () => debriefApi.question(questionUid, day),
+    queryKey: testId ? keys.testQuestion(testId, questionUid) : keys.question(questionUid, day),
+    queryFn: () =>
+      testId ? debriefApi.testQuestion(testId, questionUid) : debriefApi.question(questionUid, day),
+    refetchInterval: FIVE_MINUTES
+  });
+}
+
+export function useDebriefTests() {
+  return useQuery({ queryKey: keys.tests(), queryFn: debriefApi.tests });
+}
+
+export function useDebriefTest(testId: string) {
+  return useQuery({
+    queryKey: keys.test(testId),
+    queryFn: () => debriefApi.test(testId),
     refetchInterval: FIVE_MINUTES
   });
 }
@@ -297,6 +375,23 @@ export function answerText(value: DebriefAnswer | null): string {
 }
 
 const capital = (word: string) => word[0].toUpperCase() + word.slice(1);
+/** Level 1 is a moderate GATE question; level 3 is as hard as GATE gets. */
+export const LEVEL: Record<SimilarDifficulty, { number: number; label: string }> = {
+  moderate: { number: 1, label: 'Level 1, GATE moderate' },
+  hard: { number: 2, label: 'Level 2, GATE hard' },
+  toughest: { number: 3, label: 'Level 3, GATE toughest' }
+};
+
+/** What a similar question asks you to do. */
+export const KIND_WORD: Record<SimilarKind, string> = {
+  recognition: 'Spot the idea',
+  application: 'Use the idea',
+  boundary: 'Edge case',
+  nuance: 'Subtle point',
+  approach: 'Pick the method',
+  reverse: 'Work backwards'
+};
+
 /** The practice view's names for confidence. */
 export const SURE_WORD: Record<DebriefConfidence, string> = {
   high: 'Sure',
@@ -325,13 +420,13 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 const none = (n: number) => (n === 0 ? 'none' : String(n));
 
 /** One plain sentence for a day's numbers, built only from the counts given. */
-export function daySentence(c: DebriefCounts, isToday: boolean): string {
+export function daySentence(c: DebriefCounts, isToday: boolean, noun = 're-attempt'): string {
   if (c.questions === 0)
     return isToday ? 'No re-attempts yet today.' : 'No re-attempts on this day.';
   const parts = [`${none(c.wrong)} wrong`];
   if (c.skipped > 0) parts.push(`${c.skipped} skipped`);
   parts.push(`${none(c.right)} right`);
-  let text = `${plural(c.questions, 're-attempt')}: ${parts.join(', ')}.`;
+  let text = `${plural(c.questions, noun)}: ${parts.join(', ')}.`;
   if (c.wrong_sure > 0) {
     const who =
       c.wrong_sure === c.wrong
@@ -370,6 +465,20 @@ export function attemptLine(r: DebriefReattempt): string {
 
 export const confidenceSentence = (value: DebriefConfidence | null) =>
   value ? ` ${capital(value)} confidence.` : '';
+
+/** "Theory of Computation practice set" or "… exam". */
+export const testName = (t: DebriefTestSummary) =>
+  `${t.subject} ${t.mode === 'exam' ? 'exam' : 'practice set'}`;
+
+/** "Regular expression, finite automata" from the test's topics, or null for all topics. */
+export const testTopics = (t: DebriefTestSummary) =>
+  t.topics.length > 0 ? capital(t.topics.join(', ')) : null;
+
+/** Where a finished test's walkthroughs live. */
+export const debriefTestPath = (testId: string, questionUid?: string) =>
+  `/reattempts/debrief/tests/${encodeURIComponent(testId)}${
+    questionUid ? `/${encodeURIComponent(questionUid)}` : ''
+  }`;
 
 /** Where the debrief lives in the app. */
 export const debriefPath = (day?: string, questionUid?: string) =>

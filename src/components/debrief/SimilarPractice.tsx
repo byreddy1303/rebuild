@@ -8,6 +8,8 @@ import {
 import { Check, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import {
+  KIND_WORD,
+  LEVEL,
   SURE_WORD,
   answerText,
   useAnswerSimilar,
@@ -34,14 +36,27 @@ const SURE: { value: DebriefConfidence; key: string }[] = [
   { value: 'medium', key: 'W' },
   { value: 'low', key: 'E' }
 ];
-const KIND_WORD: Record<SimilarQuestion['kind'], string> = {
-  recognition: 'Spot the idea',
-  application: 'Use the idea',
-  boundary: 'Edge case'
-};
-
 const lettersOf = (value: DebriefAnswer | undefined): string[] =>
   Array.isArray(value) ? value : typeof value === 'string' ? [value] : [];
+
+/** Three bars, as many filled as the level: the level reads by shape and by word. */
+function LevelBars({ level }: { level: number }) {
+  return (
+    <svg className="debrief-level__bars" width="14" height="12" viewBox="0 0 14 12" aria-hidden>
+      {[0, 1, 2].map((bar) => (
+        <rect
+          key={bar}
+          x={bar * 5}
+          y={8 - bar * 4}
+          width="4"
+          height={4 + bar * 4}
+          rx="1"
+          data-on={bar < level || undefined}
+        />
+      ))}
+    </svg>
+  );
+}
 
 function Result({ question, result }: { question: SimilarQuestion; result: SimilarResult }) {
   const tolerance =
@@ -66,10 +81,42 @@ function Result({ question, result }: { question: SimilarQuestion; result: Simil
           : `Your answer ${answerText(result.answer)}; the key is ${answerText(result.key)}.`}{' '}
         You said {SURE_WORD[result.confidence]}.{tolerance}
       </p>
-      <h3 className="debrief-result__why">Why</h3>
+      {result.idea ? (
+        <>
+          <h3 className="debrief-result__why">What this one tests</h3>
+          <Prose>{result.idea}</Prose>
+        </>
+      ) : null}
+      <h3 className="debrief-result__why">The full solution</h3>
       <Prose>{result.explanation}</Prose>
+      {result.choice_notes && question.choices ? (
+        <>
+          <h3 className="debrief-result__why">Option by option</h3>
+          <ul className="debrief-choice-notes">
+            {result.choice_notes.map((note, i) => {
+              const isKey = lettersOf(result.key).includes(LETTERS[i]);
+              return (
+                <li key={LETTERS[i]}>
+                  <span className="debrief-choice-notes__letter">
+                    <Mark shape={isKey ? 'right' : 'wrong'} size={16} />
+                    {LETTERS[i]}
+                    <span className="sr-only">{isKey ? ', right' : ', wrong'}</span>
+                  </span>
+                  <Prose>{note}</Prose>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      ) : null}
+      {result.trap ? (
+        <div className="debrief-trap">
+          <h3 className="debrief-result__why">The trap</h3>
+          <Prose>{result.trap}</Prose>
+        </div>
+      ) : null}
       <p className="debrief-meta">
-        {KIND_WORD[question.kind]}. Key checked: {result.checked_by}.
+        {KIND_WORD[question.kind] ?? 'Similar question'}. Key checked: {result.checked_by}.
       </p>
     </section>
   );
@@ -110,10 +157,10 @@ function Feeling({
       </div>
       <p className="debrief-secondary" role="status">
         {chosen === 'shaky'
-          ? 'One more similar question comes with the next check.'
+          ? 'Two more similar questions come with the next check.'
           : chosen === 'clear'
             ? 'Good. The question stays on its re-attempt ladder.'
-            : 'Still shaky asks the next check to write one more similar question.'}
+            : 'Still shaky asks the next check to write two more similar questions.'}
       </p>
       {save.error ? (
         <p className="practice-focus__error" role="alert">
@@ -261,17 +308,23 @@ export default function SimilarPractice({
   return (
     <section className="debrief-practice" aria-labelledby={`${id}-heading`}>
       <div className="debrief-practice__bar">
-        <h2 id={`${id}-heading`} className="debrief-subhead">
-          Similar question {index + 1} of {similar.length}
-        </h2>
+        <div className="debrief-practice__title">
+          <h2 id={`${id}-heading`} className="debrief-subhead">
+            Similar question {index + 1} of {similar.length}
+          </h2>
+          {question.difficulty ? (
+            <p className="debrief-level" data-level={LEVEL[question.difficulty].number}>
+              <LevelBars level={LEVEL[question.difficulty].number} />
+              {LEVEL[question.difficulty].label}
+            </p>
+          ) : null}
+        </div>
         <ol className="practice-focus__dots" aria-label="Similar questions">
           {merged.map((item, i) => {
             const state = item.result ? (item.result.correct ? 'right' : 'wrong') : 'open';
-            const word = item.result
-              ? item.result.correct
-                ? 'right'
-                : 'not right'
-              : 'not answered yet';
+            const word =
+              (item.difficulty ? `level ${LEVEL[item.difficulty].number}, ` : '') +
+              (item.result ? (item.result.correct ? 'right' : 'not right') : 'not answered yet');
             return (
               <li key={item.id}>
                 <button

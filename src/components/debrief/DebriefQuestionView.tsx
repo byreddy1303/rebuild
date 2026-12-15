@@ -1,5 +1,5 @@
 import { useRef, type KeyboardEvent } from 'react';
-import { ChevronRight, Info, Lightbulb } from 'lucide-react';
+import { ChevronRight, Info, Lightbulb, Telescope } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/Button';
 import PyqQuestionContent from '@/components/pyq/PyqQuestionContent';
@@ -11,15 +11,18 @@ import {
   confidenceSentence,
   dateOf,
   debriefPath,
+  debriefTestPath,
   duration,
   longDay,
   paperRef,
   reasonWord,
+  testName,
   topicLine,
   useDebriefQuestion,
   type DebriefQuestion,
   type DebriefReattempt,
-  type Walkthrough
+  type Walkthrough,
+  type WalkthroughStep
 } from '@/lib/reattempt-debrief';
 import Prose from './Prose';
 import SimilarPractice from './SimilarPractice';
@@ -68,6 +71,22 @@ function Question({ r, text }: { r: DebriefReattempt; text: string | null }) {
   );
 }
 
+function Step({ step }: { step: string | WalkthroughStep }) {
+  if (typeof step === 'string') return <Prose>{step}</Prose>;
+  return (
+    <>
+      <h3 className="debrief-step__title">{step.title}</h3>
+      <Prose>{step.work}</Prose>
+      {step.why ? (
+        <div className="debrief-step__why">
+          <p className="debrief-step__why-label">Why this step</p>
+          <Prose>{step.why}</Prose>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 function WalkthroughBody({
   w,
   r,
@@ -80,6 +99,15 @@ function WalkthroughBody({
   return (
     <article className="debrief-walkthrough">
       <Question r={r} text={w.question_text} />
+
+      {w.intuition ? (
+        <section aria-labelledby="debrief-intuition" className="debrief-intuition">
+          <h2 id="debrief-intuition" className="debrief-subhead">
+            <Telescope size={18} strokeWidth={1.7} aria-hidden /> The picture first
+          </h2>
+          <Prose>{w.intuition}</Prose>
+        </section>
+      ) : null}
 
       <section aria-labelledby="debrief-basics">
         <h2 id="debrief-basics" className="debrief-heading">
@@ -95,6 +123,26 @@ function WalkthroughBody({
         </ol>
       </section>
 
+      {w.notation && w.notation.length > 0 ? (
+        <section aria-labelledby="debrief-notation">
+          <h2 id="debrief-notation" className="debrief-heading">
+            What the symbols mean
+          </h2>
+          <dl className="debrief-card debrief-notation">
+            {w.notation.map((item) => (
+              <div key={item.symbol} className="debrief-notation__row">
+                <dt>
+                  <Prose inline>{item.symbol}</Prose>
+                </dt>
+                <dd>
+                  <Prose inline>{item.meaning}</Prose>
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      ) : null}
+
       <section aria-labelledby="debrief-build-up">
         <h2 id="debrief-build-up" className="debrief-heading">
           How they meet in this question
@@ -109,7 +157,7 @@ function WalkthroughBody({
         <ol className="debrief-steps">
           {w.steps.map((step, index) => (
             <li key={index}>
-              <Prose>{step}</Prose>
+              <Step step={step} />
             </li>
           ))}
         </ol>
@@ -118,6 +166,30 @@ function WalkthroughBody({
           <Prose>{w.answer}</Prose>
         </div>
       </section>
+
+      {w.cross_check ? (
+        <section aria-labelledby="debrief-cross-check">
+          <h2 id="debrief-cross-check" className="debrief-heading">
+            Check it another way
+          </h2>
+          <Prose>{w.cross_check}</Prose>
+        </section>
+      ) : null}
+
+      {w.nuances && w.nuances.length > 0 ? (
+        <section aria-labelledby="debrief-nuances">
+          <h2 id="debrief-nuances" className="debrief-heading">
+            Subtle points
+          </h2>
+          <ul className="debrief-nuances">
+            {w.nuances.map((line) => (
+              <li key={line}>
+                <Prose>{line}</Prose>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       {w.likely_slip || r.learner_note ? (
         <section aria-labelledby="debrief-slip" className="debrief-slip">
@@ -170,7 +242,8 @@ function Answers({ view }: { view: DebriefQuestion }) {
             <CategoryMark category={r.category} size={20} />
             <span>
               <span className="debrief-answers__when">
-                Re-attempt, {dateOf(r.attempted_at)} at {clockTime(r.attempted_at)}
+                {view.test ? 'In the test' : 'Re-attempt'}, {dateOf(r.attempted_at)} at{' '}
+                {clockTime(r.attempted_at)}
               </span>
               <span className="debrief-secondary">
                 {CATEGORY_LABEL[r.category]}. {attemptLine(r)}
@@ -201,6 +274,14 @@ function Answers({ view }: { view: DebriefQuestion }) {
 }
 
 function Waiting({ view }: { view: DebriefQuestion }) {
+  if (view.test && view.walkthrough_state === 'waiting') {
+    return (
+      <p className="debrief-note" role="status">
+        <Info size={16} strokeWidth={1.7} aria-hidden />
+        This question has no walkthrough yet. The question is below.
+      </p>
+    );
+  }
   if (view.walkthrough_state === 'not-needed') {
     return (
       <p className="debrief-note">
@@ -221,13 +302,16 @@ function Waiting({ view }: { view: DebriefQuestion }) {
 
 export default function DebriefQuestionView({
   day,
+  testId,
   questionUid
 }: {
   day?: string;
+  /** Set when the question is opened from a finished test rather than a day's re-attempts. */
+  testId?: string;
   questionUid: string;
 }) {
   const [search, setSearch] = useSearchParams();
-  const query = useDebriefQuestion(questionUid, day);
+  const query = useDebriefQuestion(questionUid, day, testId);
   const loading = useDelayed(query.isPending);
   const tabRefs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
   const requested = search.get('tab') as Tab | null;
@@ -252,7 +336,17 @@ export default function DebriefQuestionView({
     <nav aria-label="Breadcrumb" className="debrief-crumbs">
       <Link to="/reattempts">Mistakes</Link>
       <ChevronRight size={14} strokeWidth={1.7} aria-hidden />
-      <Link to={debriefPath(backDay)}>{backDay ? `Debrief, ${longDay(backDay)}` : 'Debrief'}</Link>
+      {testId ? (
+        <>
+          <Link to={debriefPath()}>Debrief</Link>
+          <ChevronRight size={14} strokeWidth={1.7} aria-hidden />
+          <Link to={debriefTestPath(testId)}>{view?.test ? testName(view.test) : 'Test'}</Link>
+        </>
+      ) : (
+        <Link to={debriefPath(backDay)}>
+          {backDay ? `Debrief, ${longDay(backDay)}` : 'Debrief'}
+        </Link>
+      )}
       <ChevronRight size={14} strokeWidth={1.7} aria-hidden />
       <span aria-current="page">{view ? paperRef(view.reattempt) : questionUid}</span>
     </nav>
@@ -263,7 +357,8 @@ export default function DebriefQuestionView({
       <div className="debrief debrief-page">
         {crumbs}
         <p className="debrief-note debrief-note--error" role="alert">
-          {query.error.message} Go back to the debrief and open the question again.
+          {query.error.message} Go back to the {testId ? 'test' : 'debrief'} and open the question
+          again.
         </p>
       </div>
     );

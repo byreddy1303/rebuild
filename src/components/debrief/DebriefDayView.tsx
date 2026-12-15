@@ -1,78 +1,29 @@
-import { ChevronLeft, ChevronRight, Info } from 'lucide-react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { ChevronLeft, ChevronRight, ClipboardList, Info } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
 import PageHeader from '@/components/layout/PageHeader';
 import {
-  CATEGORY_LABEL,
-  attemptLine,
   clockTime,
   daySentence,
   debriefPath,
+  debriefTestPath,
   longDay,
-  paperRef,
   shiftDay,
   shortDay,
-  topicLine,
+  testName,
+  testTopics,
   useDebriefDay,
   useDebriefDays,
+  useDebriefTests,
   type DebriefDay,
-  type DebriefItem
+  type DebriefTestListing
 } from '@/lib/reattempt-debrief';
+import DebriefQueue from './DebriefQueue';
 import { useDelayed } from './useDelayed';
-import { CategoryMark } from './StatusMark';
 
 /**
  * Pattern 10 (Inbox / Activity Feed, variant A): one day's re-attempts as a queue to work
  * through, most urgent first, with To do, Done and All.
  */
-
-type Show = 'todo' | 'done' | 'all';
-
-function stateText(item: DebriefItem, nextCheckAt: string | null): string {
-  if (item.walkthrough === 'not-needed') return 'Nothing to go over';
-  if (item.walkthrough === 'waiting') {
-    return nextCheckAt
-      ? `Walkthrough at the ${clockTime(nextCheckAt)} check`
-      : 'Walkthrough at the next check';
-  }
-  const { total, answered, right } = item.practice;
-  if (item.feeling === 'shaky' && answered === total) return 'One more similar question is coming';
-  if (answered === 0) return 'Walkthrough ready';
-  if (answered < total) return `Similar questions: ${answered} of ${total} done`;
-  return `Similar questions: ${right} of ${total} right`;
-}
-
-function Row({
-  item,
-  day,
-  nextCheckAt
-}: {
-  item: DebriefItem;
-  day: string;
-  nextCheckAt: string | null;
-}) {
-  const r = item.reattempt;
-  const ready = item.walkthrough === 'ready' && !item.done;
-  return (
-    <li>
-      <Link className="debrief-row" to={debriefPath(day, r.question_uid)}>
-        <CategoryMark category={r.category} />
-        <span className="debrief-row__main">
-          <span className="debrief-row__label">{CATEGORY_LABEL[r.category]}</span>
-          <span className="debrief-row__title">{item.title ?? paperRef(r)}</span>
-          <span className="debrief-row__meta">
-            {item.title ? `${paperRef(r)}. ` : ''}
-            {topicLine(r)}
-          </span>
-          <span className="debrief-row__meta">{attemptLine(r)}</span>
-        </span>
-        <span className="debrief-row__state" data-ready={ready || undefined}>
-          {stateText(item, nextCheckAt)}
-        </span>
-        <ChevronRight className="debrief-row__chevron" size={16} strokeWidth={1.7} aria-hidden />
-      </Link>
-    </li>
-  );
-}
 
 function CheckLine({ view }: { view: DebriefDay }) {
   const parts = ['Walkthroughs are written at 1 PM, 5 PM, 9 PM and 11 PM.'];
@@ -144,8 +95,63 @@ function DayNav({ day, today }: { day: string; today: string }) {
   );
 }
 
+/** Finished tests whose wrong and unsure answers have walkthroughs. */
+/** "5 to do, 16 still being written" until every answer has its walkthrough. */
+function testProgress(test: DebriefTestListing): string {
+  const left = test.ready - test.done;
+  const coming = test.needing - test.ready;
+  const now = left === 0 ? `All ${test.ready} done` : `${left} of ${test.ready} to do`;
+  return coming > 0 ? `${now}, ${coming} still being written` : now;
+}
+
+function FromTests() {
+  const tests = useDebriefTests();
+  if (!tests.data || tests.data.length === 0) return null;
+  return (
+    <section aria-labelledby="debrief-tests" className="debrief-tests">
+      <h2 id="debrief-tests" className="debrief-heading">
+        From your tests
+      </h2>
+      <ul className="debrief-card debrief-rows">
+        {tests.data.map((test) => (
+          <li key={test.test_id}>
+            <Link className="debrief-row" to={debriefTestPath(test.test_id)}>
+              <ClipboardList
+                className="debrief-row__icon"
+                size={20}
+                strokeWidth={1.7}
+                aria-hidden
+              />
+              <span className="debrief-row__main">
+                <span className="debrief-row__title">
+                  {testName(test)}
+                  {test.day ? `, ${longDay(test.day)}` : ''}
+                </span>
+                {testTopics(test) ? (
+                  <span className="debrief-row__meta">{testTopics(test)}.</span>
+                ) : null}
+                <span className="debrief-row__meta">
+                  {test.counts.wrong} wrong of {test.counts.questions} answered.
+                </span>
+              </span>
+              <span className="debrief-row__state" data-ready={test.done < test.ready || undefined}>
+                {testProgress(test)}
+              </span>
+              <ChevronRight
+                className="debrief-row__chevron"
+                size={16}
+                strokeWidth={1.7}
+                aria-hidden
+              />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export default function DebriefDayView({ day: requestedDay }: { day?: string }) {
-  const [search, setSearch] = useSearchParams();
   const clientToday = new Date().toLocaleDateString('en-CA');
   const day = requestedDay ?? clientToday;
   const query = useDebriefDay(day);
@@ -153,14 +159,7 @@ export default function DebriefDayView({ day: requestedDay }: { day?: string }) 
   const view = query.data;
   const today = view?.today ?? clientToday;
   const isToday = day === today;
-
-  const todo = view?.items.filter((item) => !item.done) ?? [];
-  const done = view?.items.filter((item) => item.done) ?? [];
-  const requested = search.get('show') as Show | null;
-  const show: Show = requested ?? (todo.length > 0 || !view ? 'todo' : 'all');
-  const shown = show === 'todo' ? todo : show === 'done' ? done : (view?.items ?? []);
-  const setShow = (next: Show) =>
-    setSearch(next === 'todo' ? {} : { show: next }, { replace: true });
+  const nextCheckAt = view?.next_check_at ?? null;
 
   return (
     <div className="debrief debrief-page">
@@ -196,101 +195,34 @@ export default function DebriefDayView({ day: requestedDay }: { day?: string }) 
         </p>
       ) : null}
 
-      <section aria-labelledby="debrief-queue" className="debrief-queue">
-        <h2 id="debrief-queue" className="sr-only">
-          Questions
-        </h2>
-        <div className="debrief-filter" role="group" aria-label="Show">
-          {(
-            [
-              ['todo', 'To do', todo.length],
-              ['done', 'Done', done.length],
-              ['all', 'All', view?.items.length ?? 0]
-            ] as const
-          ).map(([value, label, count]) => (
-            <button
-              key={value}
-              type="button"
-              className="debrief-filter__button"
-              aria-pressed={show === value}
-              onClick={() => setShow(value)}
-            >
-              {label}
-              <span className="debrief-filter__count">{count}</span>
-            </button>
-          ))}
-        </div>
+      <DebriefQueue
+        items={view?.items}
+        pending={query.isPending}
+        loading={loading}
+        linkTo={(item) => debriefPath(day, item.reattempt.question_uid)}
+        waiting={() =>
+          nextCheckAt
+            ? `Walkthrough at the ${clockTime(nextCheckAt)} check`
+            : 'Walkthrough at the next check'
+        }
+        empty={
+          <>
+            <p className="debrief-subhead">
+              {isToday ? 'No re-attempts yet today' : 'No re-attempts on this day'}
+            </p>
+            <p className="debrief-secondary">
+              {isToday
+                ? 'Your re-attempts show up here as you answer them. The next check writes their walkthroughs.'
+                : 'Pick another day above, or go back to today.'}
+            </p>
+            <Link className="debrief-action" to={isToday ? '/reattempts' : debriefPath()}>
+              {isToday ? 'Go to Mistakes' : 'Go to today'}
+            </Link>
+          </>
+        }
+      />
 
-        <div className="debrief-card">
-          {query.isPending && !loading ? (
-            <div className="debrief-card__pending" aria-busy="true" />
-          ) : query.isPending ? (
-            <ul className="debrief-rows" aria-busy="true">
-              {[0, 1, 2].map((index) => (
-                <li key={index} className="debrief-row debrief-row--skeleton">
-                  <span
-                    className="debrief-skeleton"
-                    style={{ width: 24, height: 24, borderRadius: 12 }}
-                  />
-                  <span className="debrief-row__main">
-                    <span className="debrief-skeleton" style={{ width: '45%' }} />
-                    <span className="debrief-skeleton" style={{ width: '70%' }} />
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : shown.length > 0 ? (
-            <ul className="debrief-rows">
-              {shown.map((item) => (
-                <Row
-                  key={item.reattempt.question_uid}
-                  item={item}
-                  day={day}
-                  nextCheckAt={view?.next_check_at ?? null}
-                />
-              ))}
-            </ul>
-          ) : (
-            <div className="debrief-empty">
-              {view && view.items.length === 0 ? (
-                <>
-                  <p className="debrief-subhead">
-                    {isToday ? 'No re-attempts yet today' : 'No re-attempts on this day'}
-                  </p>
-                  <p className="debrief-secondary">
-                    {isToday
-                      ? 'Your re-attempts show up here as you answer them. The next check writes their walkthroughs.'
-                      : 'Pick another day above, or go back to today.'}
-                  </p>
-                  <Link className="debrief-action" to={isToday ? '/reattempts' : debriefPath()}>
-                    {isToday ? 'Go to Mistakes' : 'Go to today'}
-                  </Link>
-                </>
-              ) : show === 'todo' ? (
-                <>
-                  <p className="debrief-subhead">Everything here is done</p>
-                  <p className="debrief-secondary">
-                    Each walkthrough is read and its similar questions answered.
-                  </p>
-                  <button type="button" className="debrief-action" onClick={() => setShow('all')}>
-                    Show all questions
-                  </button>
-                </>
-              ) : view ? (
-                <>
-                  <p className="debrief-subhead">Nothing finished yet</p>
-                  <p className="debrief-secondary">
-                    A question moves here once its similar questions are answered.
-                  </p>
-                  <button type="button" className="debrief-action" onClick={() => setShow('todo')}>
-                    Show what is left
-                  </button>
-                </>
-              ) : null}
-            </div>
-          )}
-        </div>
-      </section>
+      <FromTests />
     </div>
   );
 }

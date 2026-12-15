@@ -10,6 +10,8 @@ import {
   type DebriefDay,
   type DebriefQuestion,
   type DebriefReattempt,
+  type DebriefTest,
+  type DebriefTestListing,
   type SimilarQuestion
 } from '@/lib/reattempt-debrief';
 
@@ -66,6 +68,7 @@ const NAT: SimilarQuestion = {
   position: 0,
   type: 'NAT',
   kind: 'application',
+  difficulty: 'moderate',
   prompt: 'Pages are 4 KB and page 2 sits in frame 7. Find the physical address of 9000.',
   choices: null,
   unit: null,
@@ -78,6 +81,7 @@ const MCQ: SimilarQuestion = {
   position: 1,
   type: 'MCQ',
   kind: 'boundary',
+  difficulty: 'hard',
   prompt: 'Where does 3071 go?',
   choices: ['10239', '1023', '5119', '3071']
 };
@@ -93,10 +97,21 @@ function question(similar: SimilarQuestion[] = [NAT, MCQ]): DebriefQuestion {
       question_uid: 'go:100001',
       title: 'Virtual to physical address with a page table',
       question_text: null,
+      intuition: 'An address is a street and a house number; only the street is renamed.',
       basics: [{ name: 'Pages and frames', body: 'Equal blocks of $2^{11}$ bytes.' }],
+      notation: [{ symbol: '$P$', meaning: 'The page size, in bytes.' }],
       build_up: 'Split the address, swap the page for its frame.',
-      steps: ['$2500 = 1 \\times 2048 + 452$'],
+      steps: [
+        {
+          title: 'Split the address',
+          work: '$2500 = 1 \\times 2048 + 452$',
+          why: 'Pages are 2048 bytes.'
+        },
+        '$3 \\times 2048 + 452 = 6596$'
+      ],
       answer: '**6596**',
+      cross_check: 'The offset 452 is below 2048, so it stays inside the frame.',
+      nuances: ['The frame number is not the page number.'],
       likely_slip: {
         your_answer: 'You gave 6400.',
         hypothesis: 'Possibly an offset of 256 was dropped.'
@@ -151,6 +166,28 @@ function day(): DebriefDay {
   };
 }
 
+const TEST_SUMMARY = {
+  test_id: 't1',
+  subject: 'Theory of Computation',
+  topics: ['finite automata'],
+  mode: 'practice' as const,
+  day: '2026-12-13',
+  started_at: '2026-12-13T03:20:00Z',
+  completed_at: '2026-12-13T05:50:00Z'
+};
+
+function testListing(): DebriefTestListing {
+  return { ...TEST_SUMMARY, counts: COUNTS, needing: 2, ready: 1, done: 0 };
+}
+
+function testPage(): DebriefTest {
+  const items = day().items.map((item) => ({
+    ...item,
+    reattempt: { ...item.reattempt, reattempt_id: null, subject: 'Theory of Computation' }
+  }));
+  return { ...TEST_SUMMARY, counts: COUNTS, items, hold: null };
+}
+
 function show(path: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -160,6 +197,8 @@ function show(path: string) {
           <Route path="/reattempts/debrief" element={<Debrief />} />
           <Route path="/reattempts/debrief/:day" element={<Debrief />} />
           <Route path="/reattempts/debrief/:day/:questionUid" element={<Debrief />} />
+          <Route path="/reattempts/debrief/tests/:testId" element={<Debrief />} />
+          <Route path="/reattempts/debrief/tests/:testId/:questionUid" element={<Debrief />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>
@@ -204,6 +243,32 @@ describe('re-attempt debrief', () => {
     );
   });
 
+  it('lists finished tests and opens a test in paper order', async () => {
+    apiRequest.mockImplementation(async (path: string) => {
+      if (path.endsWith('/days')) return [];
+      if (path.endsWith('/tests')) return [testListing()];
+      if (path.endsWith('/tests/t1')) return testPage();
+      return path.includes('/days/2026-12-14') ? day() : null;
+    });
+    const dayPage = show('/reattempts/debrief/2026-12-14');
+    const tests = await screen.findByRole('link', {
+      name: /Theory of Computation practice set, Sunday 13 December/
+    });
+    expect(tests).toHaveAttribute('href', '/reattempts/debrief/tests/t1');
+    expect(within(tests).getByText('1 of 1 to do, 1 still being written')).toBeInTheDocument();
+    dayPage.unmount();
+
+    show('/reattempts/debrief/tests/t1');
+    expect(
+      await screen.findByRole('heading', { name: 'Theory of Computation practice set' })
+    ).toBeInTheDocument();
+    expect(screen.getByText(/^3 questions: 2 wrong, 1 skipped/)).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: /Virtual to physical address with a page table/ })
+    ).toHaveAttribute('href', '/reattempts/debrief/tests/t1/go%3A100001');
+    expect(screen.getByText('No walkthrough yet')).toBeInTheDocument();
+  });
+
   it('asks how sure before checking, then shows the key and why', async () => {
     const answered: SimilarQuestion = {
       ...NAT,
@@ -215,7 +280,10 @@ describe('re-attempt debrief', () => {
         time_spent_sec: 40,
         key: 29480,
         tolerance: 0,
+        idea: 'The offset passes through unchanged.',
         explanation: '9000 = 2 × 4096 + 808.',
+        choice_notes: null,
+        trap: 'Adding the page number instead of the frame number.',
         checked_by: 'Computed in Python'
       }
     };
@@ -231,6 +299,7 @@ describe('re-attempt debrief', () => {
     });
     show('/reattempts/debrief/2026-12-14/go%3A100001?tab=similar');
     const box = await screen.findByRole('textbox', { name: 'Your answer' });
+    expect(screen.getByText('Level 1, GATE moderate')).toBeInTheDocument();
     fireEvent.change(box, { target: { value: '29680' } });
     fireEvent.click(screen.getByRole('button', { name: 'Check answer' }));
     expect(screen.getByRole('alert')).toHaveTextContent('Say how sure you are first');
@@ -240,8 +309,11 @@ describe('re-attempt debrief', () => {
     expect(await screen.findByText('Not this time')).toBeInTheDocument();
     expect(screen.getByText(/the key is 29480/)).toBeInTheDocument();
     expect(screen.getByText('9000 = 2 × 4096 + 808.')).toBeInTheDocument();
+    expect(screen.getByText('The offset passes through unchanged.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'The trap' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Go to question 2' }));
     await waitFor(() => expect(screen.getByText('Where does 3071 go?')).toBeInTheDocument());
+    expect(screen.getByText('Level 2, GATE hard')).toBeInTheDocument();
   });
 
   it('shows the walkthrough with the learner note kept apart from the guess', async () => {
@@ -250,6 +322,12 @@ describe('re-attempt debrief', () => {
     expect(
       await screen.findByRole('heading', { name: 'Start from the basics' })
     ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'The picture first' })).toBeInTheDocument();
+    expect(screen.getByText('The page size, in bytes.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Split the address' })).toBeInTheDocument();
+    expect(screen.getByText('Why this step')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Check it another way' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Subtle points' })).toBeInTheDocument();
     expect(screen.getByText(/A guess from your answer, not a diagnosis/)).toBeInTheDocument();
     expect(screen.getByText('What you noted yourself')).toBeInTheDocument();
     expect(screen.getByText('Reason: Forgot a formula or fact')).toBeInTheDocument();

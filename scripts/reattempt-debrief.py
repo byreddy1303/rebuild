@@ -4,9 +4,12 @@
   check [--day YYYY-MM-DD]   count the day's re-attempts and list what needs writing
   example                    print a walkthrough file to copy
   add FILE                   save one walkthrough (validated by the app)
+  revise UID FILE            rewrite a walkthrough; answered similar questions stay
   add-similar UID FILE       save follow-up similar questions: {"similar": [...]}
   day [--day YYYY-MM-DD]     what the Debrief page shows for a day
   show UID                   one question's view (keys of unanswered questions stay hidden)
+  tests                      finished tests that have walkthroughs
+  test ID                    a finished test's wrong, unsure and skipped answers
 
 Output is JSON. Exit codes: 0 done, 1 refused or failed, 2 rebuild not reachable, 3 exam hold.
 No credentials, hosted connector or external requests are used. See docs/reattempt-debrief.md.
@@ -35,14 +38,44 @@ EXAMPLE = {
     "title": "Virtual to physical address with a page table",
     "question_text": "Pages are $2$ KB. Pages $0, 1, 2, 3$ sit in frames $1, 3, 2, 0$. "
     "Find the physical address of virtual address $2500$.",
+    "intuition": "Think of an address as a street name and a house number. Paging renames "
+    "the street (page to frame) and never touches the house number (the offset) ...",
     "basics": [
-        {"name": "Pages and frames", "body": "Memory is cut into equal blocks: **pages** ..."},
-        {"name": "Splitting an address", "body": "$\\text{page} = \\lfloor v / P \\rfloor$ ..."},
+        {
+            "name": "Pages and frames",
+            "body": "Memory is cut into equal blocks: **pages** ...",
+        },
+        {"name": "Splitting an address", "body": "Dividing by the page size gives ..."},
     ],
-    "build_up": "Given the page size and the page table, split the address ...",
-    "steps": ["$2500 = 1 \\times 2048 + 452$, so page $1$, offset $452$.", "..."],
+    "notation": [
+        {"symbol": "$P$", "meaning": "The page size in bytes; here $P = 2048$."},
+        {
+            "symbol": "$p = \\lfloor v / P \\rfloor$",
+            "meaning": "Read: p is v divided by P, rounded down. Which page v falls in.",
+        },
+        {
+            "symbol": "$d = v \\bmod P$",
+            "meaning": "How far into that page v sits, in bytes.",
+        },
+    ],
+    "build_up": "We are given the page size and the page table and asked for one address. "
+    "The plan: split, look up, rebuild. Recognise it next time by ...",
+    "steps": [
+        {
+            "title": "Split the virtual address",
+            "work": "$2500 = 1 \\times 2048 + 452$, so $p = 1$ and $d = 452$.",
+            "why": "The page number says which block; the offset says where inside it ...",
+        },
+        {"title": "Look up the frame", "work": "...", "why": "..."},
+        {"title": "Rebuild the physical address", "work": "...", "why": "..."},
+    ],
     "answer": "$6596$",
     "key_check": "matches-key",
+    "cross_check": "In binary the low 11 bits of $2500$ and $6596$ agree ...",
+    "nuances": [
+        "If the page size changed to $4$ KB the same address would ...",
+        "The frame number is never computed from the page number ...",
+    ],
     "likely_slip": {
         "your_answer": "An answer of $6144$ is the start of frame $3$ with no offset added ...",
         "hypothesis": "Possibly the offset was taken from a different split ...",
@@ -52,21 +85,35 @@ EXAMPLE = {
         {
             "type": "NAT",
             "kind": "application",
+            "difficulty": "moderate",
             "prompt": "Pages are $4$ KB ... Find the physical address of $9000$.",
             "answer": 29480,
             "tolerance": 0,
-            "explanation": "$9000 = 2 \\times 4096 + 808$ ...",
+            "idea": "The same split-look-up-rebuild with a different page size.",
+            "explanation": "**Step 1.** $9000 = 2 \\times 4096 + 808$ ... (every step, "
+            "with what each number means)",
+            "trap": "Using $1000$ instead of $1024$ for a kilobyte gives ...",
             "checked_by": "Solved twice; arithmetic checked in Python",
         },
         {
             "type": "MCQ",
             "kind": "boundary",
+            "difficulty": "moderate",
             "prompt": "Pages are $1$ KB ... Where does $3071$ go?",
             "choices": ["$10239$", "$1023$", "$5119$", "$3071$"],
             "answer": "B",
-            "explanation": "$3071 = 2 \\times 1024 + 1023$ ...",
+            "idea": "The last byte of a page lands on the last byte of its frame.",
+            "explanation": "...",
+            "choice_notes": [
+                "Frame 9 ...",
+                "Right: frame 0 ...",
+                "Frame 4 ...",
+                "No swap ...",
+            ],
             "checked_by": "Solved twice; every choice checked in Python",
         },
+        {"...": "a level 2 (hard) question: a nuance, a method choice or a reversed question"},
+        {"...": "a level 3 (toughest) question: two ideas together, as hard as GATE gets"},
     ],
 }
 
@@ -97,7 +144,10 @@ def request(path, body=None, method=None):
             detail = json.load(error)
         except ValueError:
             detail = {"detail": error.reason}
-        return {"error": error.code, **(detail if isinstance(detail, dict) else {"detail": detail})}
+        return {
+            "error": error.code,
+            **(detail if isinstance(detail, dict) else {"detail": detail}),
+        }
     except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
         raise Unavailable(f"rebuild is not answering at {base()}: {error}") from error
 
@@ -139,10 +189,15 @@ def main() -> int:
         commands.add_parser(name).add_argument("--day")
     commands.add_parser("example")
     commands.add_parser("add").add_argument("file")
+    revise = commands.add_parser("revise")
+    revise.add_argument("uid")
+    revise.add_argument("file")
     similar = commands.add_parser("add-similar")
     similar.add_argument("uid")
     similar.add_argument("file")
     commands.add_parser("show").add_argument("uid")
+    commands.add_parser("tests")
+    commands.add_parser("test").add_argument("test_id")
     args = parser.parse_args()
 
     if args.command == "example":
@@ -159,19 +214,30 @@ def main() -> int:
             result = request(f"{API}/days/{urllib.parse.quote(day)}")
         elif args.command == "add":
             result = request(f"{API}/walkthroughs", body=json.loads(Path(args.file).read_text()))
+        elif args.command == "revise":
+            body = json.loads(Path(args.file).read_text())
+            uid = urllib.parse.quote(args.uid, safe="")
+            result = request(f"{API}/walkthroughs/{uid}", body=body, method="PUT")
         elif args.command == "add-similar":
             body = json.loads(Path(args.file).read_text())
             uid = urllib.parse.quote(args.uid, safe="")
             result = request(f"{API}/walkthroughs/{uid}/similar", body=body)
+        elif args.command == "tests":
+            result = request(f"{API}/tests")
+        elif args.command == "test":
+            result = request(f"{API}/tests/{urllib.parse.quote(args.test_id, safe='')}")
+            for item in result.get("items", []) if isinstance(result, dict) else []:
+                receipt = item.get("reattempt") or {}
+                receipt["image_file"] = image_file(receipt.get("image_path"))
         else:
             result = request(f"{API}/questions/{urllib.parse.quote(args.uid, safe='')}")
     except Unavailable as error:
         print(json.dumps({"error": "unavailable", "message": str(error)}))
         return 2
     print(json.dumps(result, indent=2, ensure_ascii=False))
-    if "error" in result:
+    if isinstance(result, dict) and "error" in result:
         return 1
-    return 3 if result.get("status") == "hold" else 0
+    return 3 if isinstance(result, dict) and result.get("status") == "hold" else 0
 
 
 if __name__ == "__main__":

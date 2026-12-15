@@ -249,10 +249,14 @@
 }
 
 /* To do / Done / All */
-.debrief-queue {
+.debrief-queue,
+.debrief-tests {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+.debrief-tests {
+  margin-top: 12px;
 }
 .debrief-filter {
   display: flex;
@@ -359,6 +363,10 @@ a.debrief-row:hover .debrief-row__title {
 }
 .debrief-row__chevron {
   margin-top: 4px;
+  color: rgb(var(--color-text-faint));
+}
+.debrief-row__icon {
+  margin: 2px 0 0 2px;
   color: rgb(var(--color-text-faint));
 }
 .debrief-row--skeleton {
@@ -546,7 +554,89 @@ a.debrief-row:hover .debrief-row__title {
   margin-top: 6px;
 }
 .debrief-steps {
-  gap: 12px;
+  gap: 28px;
+}
+.debrief-steps > li > * + * {
+  margin-top: 8px;
+}
+.debrief-step__title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+}
+/* The reason for a step, set apart from the working so the two read separately. */
+.debrief-step__why {
+  display: flex;
+  max-width: 70ch;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 14px;
+  border-left: 3px solid rgb(var(--color-accent) / 45%);
+  border-radius: 0 10px 10px 0;
+  background: rgb(var(--color-accent-faint) / 55%);
+}
+.debrief-step__why-label {
+  margin: 0;
+  color: rgb(var(--color-text-muted));
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+.debrief-step__why .debrief-prose {
+  font-size: 15px;
+  line-height: 24px;
+}
+.debrief-intuition {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px 24px;
+  border: 1px solid rgb(var(--color-accent) / 30%);
+  border-radius: 14px;
+  background: rgb(var(--color-accent-faint) / 45%);
+}
+.debrief-intuition h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.debrief-intuition h2 > svg {
+  color: rgb(var(--color-accent-text));
+}
+.debrief-notation {
+  margin: 0;
+}
+.debrief-notation__row {
+  display: grid;
+  grid-template-columns: minmax(96px, 168px) minmax(0, 1fr);
+  gap: 16px;
+  padding: 12px 16px;
+  font-size: 15px;
+  line-height: 24px;
+}
+.debrief-notation__row + .debrief-notation__row {
+  border-top: 1px solid rgb(var(--color-border));
+}
+.debrief-notation__row dt {
+  min-width: 0;
+  overflow-x: auto;
+  font-weight: 600;
+}
+.debrief-notation__row dd {
+  min-width: 0;
+  margin: 0;
+}
+.debrief-nuances {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+  padding-left: 22px;
+  list-style: disc;
+}
+.debrief-nuances > li::marker {
+  color: rgb(var(--color-text-faint));
 }
 .debrief-answer {
   display: flex;
@@ -654,9 +744,66 @@ a.debrief-row:hover .debrief-row__title {
   line-height: 24px;
 }
 .debrief-result__why {
-  margin: 4px 0 0;
+  margin: 8px 0 0;
   font-size: 16px;
   font-weight: 600;
+}
+.debrief-practice__title {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+.debrief-level {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: rgb(var(--color-text-muted));
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+.debrief-level__bars rect {
+  fill: rgb(var(--color-border));
+}
+.debrief-level__bars rect[data-on] {
+  fill: rgb(var(--color-text-muted));
+}
+.debrief-level[data-level='3'] .debrief-level__bars rect[data-on] {
+  fill: rgb(var(--color-accent));
+}
+.debrief-choice-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.debrief-choice-notes > li {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 8px;
+}
+.debrief-choice-notes__letter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  font-weight: 600;
+}
+.debrief-trap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 14px;
+  border-left: 3px solid rgb(var(--color-warn));
+  border-radius: 0 10px 10px 0;
+  background: rgb(var(--color-warn-faint) / 60%);
+}
+.debrief-trap .debrief-result__why {
+  margin: 0;
 }
 .debrief-result .answer-receipt__title {
   display: flex;
@@ -722,8 +869,13 @@ a.debrief-row:hover .debrief-row__title {
   .debrief-tab__short {
     display: inline;
   }
-  .debrief-remember {
+  .debrief-remember,
+  .debrief-intuition {
     padding: 16px;
+  }
+  .debrief-notation__row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
   }
 }
 

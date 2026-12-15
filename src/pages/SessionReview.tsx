@@ -24,6 +24,7 @@ import QuestionEditor, { DeleteBar } from '@/components/shared/QuestionEditor';
 import SessionEditor from '@/components/shared/SessionEditor';
 import PyqSessionSummary from '@/components/pyq/PyqSessionSummary';
 import TestSeriesResult from '@/components/pyq/TestSeriesResult';
+import TestDebriefLink from '@/components/debrief/TestDebriefLink';
 import PostExamReview from '@/components/memory/PostExamReview';
 import MemoryPracticeResult from '@/components/memory/MemoryPracticeResult';
 import { apiConfigured } from '@/lib/api-client';
@@ -255,6 +256,7 @@ export default function SessionReview() {
             {pyqSession.config.testSeries ? (
               <TestSeriesResult session={pyqSession} attempts={pyqAttempts} />
             ) : null}
+            {apiConfigured ? <TestDebriefLink testId={pyqSession.id} /> : null}
             <PyqSessionSummary
               session={pyqSession}
               attempts={pyqAttempts}

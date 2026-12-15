@@ -46,23 +46,33 @@ def receipt(
     }
 
 
+#: Explanations must be full worked solutions, so the fixtures pad theirs past the minimum.
+WORKING = " Every intermediate step is shown, with what each symbol means." * 4
 SIMILAR_NAT = {
     "type": "NAT",
     "kind": "application",
+    "difficulty": "moderate",
     "prompt": "Pages are 4 KB. Page 2 sits in frame 7. Find the physical address of 9000.",
     "answer": 29480,
-    "explanation": "9000 = 2 × 4096 + 808, so 7 × 4096 + 808 = 29480.",
+    "idea": "The offset passes through; only the page number is swapped.",
+    "explanation": "9000 = 2 × 4096 + 808, so 7 × 4096 + 808 = 29480." + WORKING,
     "checked_by": "Worked by hand; computed in Python",
 }
 SIMILAR_MCQ = {
     "type": "MCQ",
     "kind": "boundary",
+    "difficulty": "hard",
     "prompt": "Pages are 1 KB and page 2 sits in frame 0. Where does 3071 go?",
     "choices": ["10239", "1023", "5119", "3071"],
     "answer": "B",
-    "explanation": "3071 = 2 × 1024 + 1023, and frame 0 starts at 0.",
+    "idea": "The last byte of a page lands on the last byte of its frame.",
+    "explanation": "3071 = 2 × 1024 + 1023, and frame 0 starts at 0." + WORKING,
+    "choice_notes": ["Frame 9.", "Right: frame 0, offset 1023.", "Frame 4.", "No translation."],
+    "trap": "Keeping the address unchanged forgets the frame.",
     "checked_by": "Worked by hand; computed in Python",
 }
+SIMILAR_TOP = {**SIMILAR_NAT, "kind": "reverse", "difficulty": "toughest"}
+SET = [SIMILAR_NAT, SIMILAR_NAT, SIMILAR_MCQ, SIMILAR_TOP]
 
 
 def walkthrough(uid="go:100001", **over):
@@ -70,17 +80,25 @@ def walkthrough(uid="go:100001", **over):
         {
             "question_uid": uid,
             "title": "Virtual to physical address with a page table",
+            "intuition": "An address is a street and a house number: the street is renamed, "
+            "the house number never changes.",
             "basics": [{"name": "Pages and frames", "body": "Equal blocks of $2^{11}$ bytes."}],
+            "notation": [{"symbol": "$P$", "meaning": "The page size, in bytes."}],
             "build_up": "Split the address, swap the page for its frame.",
-            "steps": ["$2500 = 1 \\times 2048 + 452$", "$3 \\times 2048 + 452 = 6596$"],
+            "steps": [
+                {"title": "Split", "work": "$2500 = 1 \\times 2048 + 452$", "why": "Divide."},
+                {"title": "Swap", "work": "$3 \\times 2048 + 452 = 6596$"},
+            ],
             "answer": "6596",
             "key_check": "matches-key",
+            "cross_check": "The offset 452 is below 2048, so it stays inside the frame.",
+            "nuances": ["The frame number is not the page number; only the table links them."],
             "likely_slip": {
                 "your_answer": "6400",
                 "hypothesis": "Possibly an offset of 256 was dropped.",
             },
             "remember": ["Offset bits pass through unchanged."],
-            "similar": [SIMILAR_NAT, SIMILAR_MCQ],
+            "similar": SET,
             **over,
         }
     )
@@ -110,7 +128,33 @@ def test_similar_questions_are_checked_before_saving():
     msq = debrief.Similar.model_validate({**SIMILAR_MCQ, "type": "MSQ", "answer": ["D", "B"]})
     assert msq.answer == ["B", "D"]
     with pytest.raises(ValidationError):
+        debrief.Similar.model_validate({**SIMILAR_MCQ, "choice_notes": ["Only one note."]})
+    with pytest.raises(ValidationError):
+        debrief.Similar.model_validate({**SIMILAR_NAT, "explanation": "Too short to teach."})
+    with pytest.raises(ValidationError):
         walkthrough(key_check="close-enough")
+
+
+def test_a_set_has_four_or_five_questions_that_climb_in_level():
+    assert [q.difficulty for q in walkthrough().similar] == [
+        "moderate",
+        "moderate",
+        "hard",
+        "toughest",
+    ]
+    for similar in (
+        SET[:3],
+        [*SET, SIMILAR_NAT, SIMILAR_NAT],
+        [SIMILAR_MCQ, SIMILAR_NAT, SIMILAR_NAT, SIMILAR_TOP],
+        [SIMILAR_NAT] * 4,
+        [SIMILAR_MCQ, SIMILAR_MCQ, SIMILAR_TOP, SIMILAR_TOP],
+    ):
+        with pytest.raises(ValidationError):
+            walkthrough(similar=similar)
+    with pytest.raises(ValidationError):
+        walkthrough(intuition="Too short.")
+    with pytest.raises(ValidationError):
+        debrief.SimilarAppend.model_validate({"similar": [SIMILAR_TOP, SIMILAR_NAT]})
 
 
 def test_answers_and_grades():
@@ -222,11 +266,14 @@ async def test_walkthrough_hides_keys_until_answered_and_answers_stand(db):
         await debrief.add_walkthrough(db, "owner", walkthrough())
     assert twice.value.status_code == 409
 
-    nat, mcq = view["walkthrough"]["similar"]
+    nat, _, mcq, _ = view["walkthrough"]["similar"]
     assert view["walkthrough_state"] == "ready"
     assert "answer" not in nat and nat["result"] is None
     assert "explanation" not in str(nat) and "29480" not in str(nat)
-    assert mcq["choices"] == SIMILAR_MCQ["choices"]
+    assert "choice_notes" not in str(mcq) and "trap" not in str(mcq)
+    assert mcq["choices"] == SIMILAR_MCQ["choices"] and mcq["difficulty"] == "hard"
+    assert view["walkthrough"]["intuition"].startswith("An address")
+    assert view["walkthrough"]["steps"][0]["why"] == "Divide."
 
     with pytest.raises(HTTPException) as misfit:
         await debrief.answer_similar(
@@ -237,6 +284,7 @@ async def test_walkthrough_hides_keys_until_answered_and_answers_stand(db):
         db, "owner", nat["id"], debrief.AnswerDraft(answer=29680, confidence="medium")
     )
     assert wrong["result"]["correct"] is False and wrong["result"]["key"] == 29480
+    assert wrong["result"]["idea"] == SIMILAR_NAT["idea"] and wrong["result"]["trap"] is None
     again = await debrief.answer_similar(
         db, "owner", nat["id"], debrief.AnswerDraft(answer=29680, confidence="medium")
     )
@@ -248,21 +296,55 @@ async def test_walkthrough_hides_keys_until_answered_and_answers_stand(db):
     assert changed.value.status_code == 409
 
     day = await debrief.day_view(db, "owner", DAY, NOW)
-    assert day["items"][0]["practice"] == {"total": 2, "answered": 1, "right": 0}
+    assert day["items"][0]["practice"] == {"total": 4, "answered": 1, "right": 0}
     assert not day["items"][0]["done"]
+
+
+@pytest.mark.asyncio
+async def test_a_revision_keeps_answered_questions_and_replaces_the_rest(db):
+    await setup(db, receipt("go:100001", at(19, 40), selected="6400", key="6596", kind="NAT"))
+    with pytest.raises(HTTPException) as missing:
+        await debrief.revise_walkthrough(db, "owner", walkthrough())
+    assert missing.value.status_code == 404
+    view = await debrief.add_walkthrough(db, "owner", walkthrough())
+    first = view["walkthrough"]["similar"]
+    await debrief.answer_similar(
+        db, "owner", first[2]["id"], debrief.AnswerDraft(answer="C", confidence="high")
+    )
+    await debrief.set_feeling(db, "owner", "go:100001", debrief.FeelingDraft(feeling="shaky"))
+
+    revised = await debrief.revise_walkthrough(
+        db, "owner", walkthrough(title="Pages, frames and the offset that never moves")
+    )
+    w = revised["walkthrough"]
+    assert w["title"].startswith("Pages, frames")
+    assert w["created_at"] == view["walkthrough"]["created_at"] and w["revised_at"]
+    assert [q["position"] for q in w["similar"]] == [0, 1, 2, 3, 4]
+    kept = w["similar"][0]
+    assert kept["id"] == first[2]["id"] and kept["result"]["answer"] == "C"
+    assert {q["id"] for q in w["similar"][1:]}.isdisjoint(q["id"] for q in first)
+    assert w["feeling"] == "shaky"
+    # The new set is unanswered, so no follow-up is asked for yet.
+    assert (await debrief.run_check(db, "owner", DAY, NOW))["needs_follow_up"] == []
 
 
 @pytest.mark.asyncio
 async def test_follow_ups_come_after_every_similar_question_is_answered(db):
     await setup(db, receipt("go:100001", at(19, 40), selected="6400", key="6596", kind="NAT"))
-    view = await debrief.add_walkthrough(db, "owner", walkthrough())
-    nat, mcq = view["walkthrough"]["similar"]
+    view = await debrief.add_walkthrough(db, "owner", walkthrough(similar=SET[:2] + SET[2:3] * 2))
+    nat, other, mcq, last = view["walkthrough"]["similar"]
     assert (await debrief.run_check(db, "owner", DAY, NOW))["needs_follow_up"] == []
     await debrief.answer_similar(
         db, "owner", nat["id"], debrief.AnswerDraft(answer=29680, confidence="low")
     )
     await debrief.answer_similar(
-        db, "owner", mcq["id"], debrief.AnswerDraft(answer="B", confidence="high")
+        db, "owner", other["id"], debrief.AnswerDraft(answer=29480, confidence="low")
+    )
+    await debrief.answer_similar(
+        db, "owner", mcq["id"], debrief.AnswerDraft(answer="C", confidence="high")
+    )
+    await debrief.answer_similar(
+        db, "owner", last["id"], debrief.AnswerDraft(answer="B", confidence="high")
     )
     assert (await debrief.run_check(db, "owner", DAY, NOW))["needs_follow_up"] == []
 
@@ -271,16 +353,19 @@ async def test_follow_ups_come_after_every_similar_question_is_answered(db):
     assert task["reason"] == "shaky"
     assert [(q["answered"], q["correct"]) for q in task["similar_so_far"]] == [
         (29680, False),
+        (29480, True),
+        ("C", False),
         ("B", True),
     ]
+    assert task["similar_so_far"][2]["difficulty"] == "hard"
 
     more = debrief.SimilarAppend.model_validate({"similar": [SIMILAR_NAT]})
     view = await debrief.append_similar(db, "owner", "go:100001", more)
-    assert [q["position"] for q in view["walkthrough"]["similar"]] == [0, 1, 2]
+    assert [q["position"] for q in view["walkthrough"]["similar"]] == [0, 1, 2, 3, 4]
     assert (await debrief.run_check(db, "owner", DAY, NOW))["needs_follow_up"] == []
-    third = view["walkthrough"]["similar"][2]
+    fifth = view["walkthrough"]["similar"][4]
     await debrief.answer_similar(
-        db, "owner", third["id"], debrief.AnswerDraft(answer=1, confidence="low")
+        db, "owner", fifth["id"], debrief.AnswerDraft(answer=1, confidence="low")
     )
     [task] = (await debrief.run_check(db, "owner", DAY, NOW))["needs_follow_up"]
     assert task["reason"] == "missed-similar"
@@ -299,3 +384,71 @@ async def test_an_open_exam_holds_the_debrief(db):
     with pytest.raises(HTTPException) as held:
         await debrief.add_walkthrough(db, "owner", walkthrough())
     assert held.value.status_code == 409
+
+
+def answered_in(test_id, uid, when, **over):
+    """An answer given in a finished PYQ practice set, with no re-attempt."""
+    data = receipt(uid, when, **over)
+    data.pop("reattempt_id")
+    return {**data, "pyq_session_id": test_id, "subject": "Theory of Computation"}
+
+
+@pytest.mark.asyncio
+async def test_a_finished_test_gets_walkthroughs_for_its_wrong_and_unsure_answers(db):
+    test = {
+        "status": "completed",
+        "started_at": at(9, 0),
+        "completed_at": at(11, 30),
+        "question_uids": ["go:7", "go:8", "go:9", "go:10"],
+        "config": {"mode": "practice", "topicSlug": "regular-language,finite-automata"},
+    }
+    await setup(
+        db,
+        answered_in("t1", "go:9", at(9, 30), selected="B", correct=False, sure="high"),
+        answered_in("t1", "go:8", at(9, 20), selected="A", correct=True, sure="medium"),
+        answered_in("t1", "go:7", at(9, 10), selected="A", correct=True, sure="high"),
+        answered_in("t2", "go:7", at(9, 10), selected="C", correct=False),
+        extra=[
+            ("pyq_sessions", "t1", test),
+            ("pyq_sessions", "t2", {**test, "status": "paused"}),
+        ],
+    )
+    assert await debrief.tests(db, "owner") == []
+    view = await debrief.test_view(db, "owner", "t1")
+    assert view["subject"] == "Theory of Computation"
+    assert view["topics"] == ["regular language", "finite automata"]
+    assert view["counts"]["questions"] == 3 and view["counts"]["wrong"] == 1
+    # Paper order, and only the answers that need a walkthrough.
+    assert [item["reattempt"]["question_uid"] for item in view["items"]] == ["go:8", "go:9"]
+    assert {item["walkthrough"] for item in view["items"]} == {"waiting"}
+    assert view["items"][0]["reattempt"]["reattempt_id"] is None
+
+    # An unfinished test is never shown, and a right, sure answer gets no walkthrough.
+    with pytest.raises(HTTPException) as missing:
+        await debrief.test_view(db, "owner", "t2")
+    assert missing.value.status_code == 404
+    with pytest.raises(HTTPException):
+        await debrief.add_walkthrough(db, "owner", walkthrough("go:7"))
+
+    page = await debrief.add_walkthrough(db, "owner", walkthrough("go:9"))
+    assert page["test"]["test_id"] == "t1" and page["walkthrough"]["title"]
+    assert page["reattempt"]["selected"] == "B" and page["history"] == [page["reattempt"]]
+    [listed] = await debrief.tests(db, "owner")
+    assert (listed["test_id"], listed["needing"], listed["ready"], listed["done"]) == (
+        "t1",
+        2,
+        1,
+        0,
+    )
+    revised = await debrief.revise_walkthrough(db, "owner", walkthrough("go:9"))
+    assert revised["test"]["test_id"] == "t1"
+
+    # A test walkthrough is followed up at any day's check once the learner asks for more.
+    for question in revised["walkthrough"]["similar"]:
+        answer = 1 if question["type"] == "NAT" else "A"
+        await debrief.answer_similar(
+            db, "owner", question["id"], debrief.AnswerDraft(answer=answer, confidence="low")
+        )
+    await debrief.set_feeling(db, "owner", "go:9", debrief.FeelingDraft(feeling="shaky"))
+    [task] = (await debrief.run_check(db, "owner", DAY + timedelta(days=3), NOW))["needs_follow_up"]
+    assert (task["question_uid"], task["reason"], task["test_id"]) == ("go:9", "shaky", "t1")

@@ -31,8 +31,12 @@ from app.services.study_memory import _owned
 COLLECTION = "reattempt_debrief"
 #: When the scheduled check runs, in the learner's time zone. The task's schedule matches.
 CHECK_HOURS = (13, 17, 21, 23)
-#: The most similar questions one walkthrough collects, follow-ups included.
-MAX_SIMILAR = 8
+#: The most similar questions one walkthrough collects, follow-ups and revisions included.
+MAX_SIMILAR = 14
+#: A walkthrough's own set: four or five questions that climb these levels in order.
+SET_SIZE = (4, 5)
+#: Level 1 is a moderate GATE question; level 3 is as hard as GATE gets, never beyond it.
+DIFFICULTY = ("moderate", "hard", "toughest")
 LETTERS = ("A", "B", "C", "D", "E", "F")
 CONFIDENCE = frozenset({"high", "medium", "low"})
 #: Most urgent first: a wrong answer given with high confidence usually means a wrong rule.
@@ -70,26 +74,38 @@ class Similar(Draft):
     """One original question in the spirit of the re-attempted one. Its key was checked."""
 
     type: Literal["MCQ", "MSQ", "NAT"]
-    kind: Literal["recognition", "application", "boundary"]
-    prompt: _text(4000)
+    #: What the question makes the learner do: spot the idea, use it, test its edge, notice a
+    #: subtle point, choose a method, or run the idea backwards.
+    kind: Literal["recognition", "application", "boundary", "nuance", "approach", "reverse"]
+    difficulty: Literal["moderate", "hard", "toughest"]
+    prompt: _text(5000)
     choices: list[_text(600)] | None = Field(default=None, min_length=2, max_length=6)
     answer: Answer
     tolerance: float = Field(default=0, ge=0)
     unit: _text(40) | None = None
-    explanation: _text(6000)
+    #: What this question tests and why it is worth doing, shown with the key.
+    idea: _text(1000, 10)
+    #: The full solution: every intermediate step, what each symbol means, and why it works.
+    explanation: _text(12000, 200)
+    #: Why each choice is right or wrong, in the order of the choices. MCQ and MSQ only.
+    choice_notes: list[_text(1500)] | None = None
+    #: The tempting wrong path and exactly where it breaks.
+    trap: _text(2500) | None = None
     #: How the key was checked, for example "Solved twice; computed in Python".
     checked_by: _text(300, 3)
 
     @model_validator(mode="after")
     def check_key(self):
         if self.type == "NAT":
-            if self.choices:
+            if self.choices or self.choice_notes:
                 raise ValueError("A NAT question has no choices")
             if not isinstance(self.answer, float) or not math.isfinite(self.answer):
                 raise ValueError("A NAT key is a number")
             return self
         if not self.choices:
             raise ValueError(f"An {self.type} question needs choices")
+        if not self.choice_notes or len(self.choice_notes) != len(self.choices):
+            raise ValueError("Explain every choice: one note per choice, in order")
         if self.tolerance or self.unit:
             raise ValueError("Only NAT questions have a tolerance or a unit")
         keys = [self.answer] if isinstance(self.answer, str) else self.answer
@@ -110,36 +126,81 @@ class Similar(Draft):
 
 class Basic(Draft):
     name: _text(80, 2)
-    body: _text(4000)
+    body: _text(6000)
+
+
+class Symbol(Draft):
+    """One symbol or formula and what it stands for, read aloud in words."""
+
+    symbol: _text(200)
+    meaning: _text(1000)
+
+
+class Step(Draft):
+    """One step of the solution: the working with every number shown, and why it is done."""
+
+    title: _text(160, 3)
+    work: _text(6000)
+    why: _text(2500) | None = None
 
 
 class Slip(Draft):
-    your_answer: _text(1500)
-    hypothesis: _text(2000)
+    your_answer: _text(2000)
+    hypothesis: _text(2500)
+
+
+def _climbs(questions: list[Similar]) -> list[Similar]:
+    levels = [DIFFICULTY.index(question.difficulty) for question in questions]
+    if levels != sorted(levels):
+        raise ValueError("Order the similar questions from level 1 (moderate) up")
+    return questions
 
 
 class WalkthroughDraft(Draft):
     question_uid: _text(120)
     title: _text(120, 3)
     #: The question in words, so it can be read without the image.
-    question_text: _text(4000) | None = None
+    question_text: _text(5000) | None = None
+    #: The picture before the rules: what is really going on, in plain words or an analogy.
+    intuition: _text(5000, 80)
     #: First principles: each idea the question rests on, from the ground up.
-    basics: list[Basic] = Field(min_length=1, max_length=6)
-    #: How those basics meet in this question.
-    build_up: _text(4000)
-    steps: list[_text(2000)] = Field(min_length=1, max_length=12)
-    answer: _text(1000)
+    basics: list[Basic] = Field(min_length=1, max_length=8)
+    #: Every symbol and formula used below, with what it means and its unit.
+    notation: list[Symbol] = Field(default_factory=list, max_length=20)
+    #: How those basics meet in this question: the plan, and how to recognise it next time.
+    build_up: _text(6000)
+    steps: list[Step] = Field(min_length=2, max_length=16)
+    answer: _text(1500)
     #: The author confirms the worked answer equals the official key. Anything else is refused.
     key_check: Literal["matches-key"]
+    #: The answer checked another way: a second method, a limiting case or a sanity check.
+    cross_check: _text(4000) | None = None
+    #: Subtle points: what changes if one detail changes, and the traps examiners set.
+    nuances: list[_text(2000, 20)] = Field(min_length=1, max_length=8)
     #: An assistant hypothesis about the slip, kept apart from the learner's own note.
     likely_slip: Slip | None = None
-    remember: list[_text(240, 3)] = Field(min_length=1, max_length=4)
-    similar: list[Similar] = Field(min_length=1, max_length=3)
+    remember: list[_text(300, 3)] = Field(min_length=1, max_length=5)
+    #: Four or five questions, level 1 first.
+    similar: list[Similar] = Field(min_length=SET_SIZE[0], max_length=SET_SIZE[1])
     provenance: _text(200, 3) = PROVENANCE
+
+    @model_validator(mode="after")
+    def check_set(self):
+        _climbs(self.similar)
+        if len({question.difficulty for question in self.similar}) < 2:
+            raise ValueError("Use at least two levels in the set")
+        if self.similar[0].difficulty != "moderate":
+            raise ValueError("Start the set at level 1 (moderate)")
+        return self
 
 
 class SimilarAppend(Draft):
-    similar: list[Similar] = Field(min_length=1, max_length=2)
+    similar: list[Similar] = Field(min_length=1, max_length=3)
+
+    @model_validator(mode="after")
+    def check_order(self):
+        _climbs(self.similar)
+        return self
 
 
 class AnswerDraft(Draft):
@@ -260,7 +321,7 @@ def reattempt(row: Record, zone: ZoneInfo, context: dict | None = None) -> dict:
         "day": local_day.isoformat() if local_day else None,
         "attempted_at": raw.get("attempted_at"),
         "question_uid": str(raw.get("question_uid")),
-        "reattempt_id": str(raw.get("reattempt_id")),
+        "reattempt_id": str(raw["reattempt_id"]) if raw.get("reattempt_id") else None,
         "round": raw.get("reattempt_round")
         if isinstance(raw.get("reattempt_round"), int)
         else None,
@@ -501,7 +562,10 @@ def _result(question: dict, answer: dict | None) -> dict | None:
         "time_spent_sec": answer.get("time_spent_sec"),
         "key": question["answer"],
         "tolerance": question.get("tolerance") if question["type"] == "NAT" else None,
+        "idea": question.get("idea"),
         "explanation": question["explanation"],
+        "choice_notes": question.get("choice_notes"),
+        "trap": question.get("trap"),
         "checked_by": question["checked_by"],
     }
 
@@ -513,6 +577,7 @@ def _similar_view(question: dict, answer: dict | None) -> dict:
         "position": question["position"],
         "type": question["type"],
         "kind": question["kind"],
+        "difficulty": question.get("difficulty"),
         "prompt": question["prompt"],
         "choices": question.get("choices"),
         "unit": question.get("unit"),
@@ -529,15 +594,20 @@ def _walkthrough_view(stored: dict, saved: Saved) -> dict:
             "question_uid",
             "title",
             "question_text",
+            "intuition",
             "basics",
+            "notation",
             "build_up",
             "steps",
             "answer",
+            "cross_check",
+            "nuances",
             "likely_slip",
             "remember",
             "provenance",
             "created_at",
             "updated_at",
+            "revised_at",
         )
     }
     return {
@@ -664,6 +734,220 @@ async def question_view(
 
 
 # ---------------------------------------------------------------------------------------------
+# Finished tests
+#
+# A finished PYQ practice set or exam can have walkthroughs too, for the questions answered
+# wrong, unsure or skipped in it. A question has one walkthrough however it was reached, so a
+# later re-attempt of the same question shows the same walkthrough.
+
+
+def _words(slug: str) -> str:
+    return slug.replace("-", " ").strip()
+
+
+async def _test_rows(
+    db, owner: str, *, test_id: str | None = None, uid: str | None = None
+) -> list[Record]:
+    query = select(Record).where(
+        Record.owner_id == owner,
+        Record.collection == "pyq_attempts",
+        Record.deleted_at.is_(None),
+        Record.data["pyq_session_id"].as_string().is_not(None),
+    )
+    if test_id is not None:
+        query = query.where(Record.data["pyq_session_id"].as_string() == test_id)
+    if uid is not None:
+        query = query.where(Record.data["question_uid"].as_string() == uid)
+    rows = (await db.scalars(query)).all()
+    return [row for row in rows if row.data.get("pyq_session_id") and row.data.get("question_uid")]
+
+
+def _last_answers(receipts: list[dict]) -> list[dict]:
+    """One receipt per question: the answer it was left with when the test ended."""
+    latest: dict[str, dict] = {}
+    for receipt in receipts:
+        uid = receipt["question_uid"]
+        when = _moment(receipt["attempted_at"]) or now_min()
+        if uid not in latest or when >= (_moment(latest[uid]["attempted_at"]) or now_min()):
+            latest[uid] = receipt
+    return list(latest.values())
+
+
+async def _finished_test(db, owner: str, test_id: str) -> Record:
+    row = await _row(db, owner, "pyq_sessions", test_id)
+    if row is None or row.data.get("status") != "completed":
+        raise HTTPException(404, "That test was not found, or it is not finished yet.")
+    return row
+
+
+def _test_summary(session: Record, receipts: list[dict], zone: ZoneInfo) -> dict:
+    config = session.data.get("config") if isinstance(session.data.get("config"), dict) else {}
+    subjects = [r["subject"] for r in receipts]
+    subject = max(set(subjects), key=subjects.count) if subjects else "Unknown subject"
+    topic_slug = str(config.get("topicSlug") or "all")
+    started = _local_day(session.data.get("started_at"), zone)
+    return {
+        "test_id": session.external_id,
+        "subject": subject,
+        "topics": [] if topic_slug == "all" else [_words(t) for t in topic_slug.split(",") if t],
+        "mode": "exam" if config.get("mode") == "exam" else "practice",
+        "day": started.isoformat() if started else None,
+        "started_at": session.data.get("started_at"),
+        "completed_at": session.data.get("completed_at"),
+    }
+
+
+async def _test_context(db, owner: str, receipt: dict) -> dict:
+    """What the learner wrote about this answer themselves: a journal entry or a quick note."""
+    journal = (
+        await db.scalars(
+            select(Record).where(
+                Record.owner_id == owner,
+                Record.collection == "questions",
+                Record.deleted_at.is_(None),
+                Record.data["source_pyq_attempt_id"].as_string() == receipt["attempt_id"],
+            )
+        )
+    ).first()
+    signal = await _row(
+        db,
+        owner,
+        practice_coach.COLLECTION,
+        practice_coach.identity("signal", receipt["attempt_id"]),
+    )
+    signal_data = signal.data if signal and signal.data.get("flag") not in (None, "none") else {}
+    journal_data = journal.data if journal else {}
+    note = {
+        "reason": journal_data.get("root_cause") or None,
+        "fix": journal_data.get("trigger_sentence") or None,
+        "pattern": journal_data.get("pattern_name") or None,
+        "flag": signal_data.get("flag"),
+        "note": signal_data.get("note") or None,
+    }
+    return {"first_attempt": None, "learner_note": note if any(note.values()) else None}
+
+
+def _item(final: dict, saved: Saved, count: int = 1) -> dict:
+    uid = final["question_uid"]
+    state = _state(final, saved)
+    practice = saved.progress(uid)
+    return {
+        "reattempt": final,
+        "receipts": count,
+        "walkthrough": state,
+        "title": (saved.walkthroughs.get(uid) or {}).get("title"),
+        "practice": practice,
+        "feeling": saved.feeling(uid),
+        "done": state == "not-needed"
+        or (
+            state == "ready" and practice["total"] > 0 and practice["answered"] == practice["total"]
+        ),
+    }
+
+
+async def tests(db, owner: str) -> list[dict]:
+    """Finished tests that have at least one walkthrough, newest first."""
+    zone = await _zone(db, owner)
+    saved = await Saved.load(db, owner)
+    by_test: dict[str, list[dict]] = defaultdict(list)
+    for row in await _test_rows(db, owner):
+        by_test[row.data["pyq_session_id"]].append(reattempt(row, zone))
+    result = []
+    for test_id, receipts in by_test.items():
+        answers = _last_answers(receipts)
+        needing = [r for r in answers if r["category"] in NEEDS_WALKTHROUGH]
+        ready = [r for r in needing if r["question_uid"] in saved.walkthroughs]
+        if not ready:
+            continue
+        session = await _row(db, owner, "pyq_sessions", test_id)
+        if session is None or session.data.get("status") != "completed":
+            continue
+        items = [_item(r, saved) for r in ready]
+        result.append(
+            {
+                **_test_summary(session, answers, zone),
+                "counts": counts(answers),
+                "needing": len(needing),
+                "ready": len(ready),
+                "done": sum(1 for item in items if item["done"]),
+            }
+        )
+    return sorted(result, key=lambda t: t["completed_at"] or "", reverse=True)
+
+
+async def test_view(db, owner: str, test_id: str) -> dict:
+    zone = await _zone(db, owner)
+    session = await _finished_test(db, owner, test_id)
+    saved = await Saved.load(db, owner)
+    answers = _last_answers(
+        [reattempt(row, zone) for row in await _test_rows(db, owner, test_id=test_id)]
+    )
+    order = {uid: index for index, uid in enumerate(session.data.get("question_uids") or [])}
+    needing = sorted(
+        (r for r in answers if r["category"] in NEEDS_WALKTHROUGH),
+        key=lambda r: (order.get(r["question_uid"], len(order)), r["attempted_at"] or ""),
+    )
+    return {
+        **_test_summary(session, answers, zone),
+        "counts": counts(answers),
+        "items": [_item(r, saved) for r in needing],
+        "hold": HOLD if await _exam_open(db, owner) else None,
+    }
+
+
+async def test_question_view(db, owner: str, test_id: str, uid: str) -> dict:
+    zone = await _zone(db, owner)
+    session = await _finished_test(db, owner, test_id)
+    answers = _last_answers(
+        [reattempt(row, zone) for row in await _test_rows(db, owner, test_id=test_id)]
+    )
+    final = next((r for r in answers if r["question_uid"] == uid), None)
+    if final is None:
+        raise HTTPException(404, "That question was not answered in this test.")
+    final = {**final, **await _test_context(db, owner, final)}
+    saved = await Saved.load(db, owner)
+    stored = saved.walkthroughs.get(uid)
+    return {
+        "day": final["day"],
+        "reattempt": final,
+        "history": [final],
+        "walkthrough": _walkthrough_view(stored, saved) if stored else None,
+        "walkthrough_state": _state(final, saved),
+        "next_check_at": None,
+        "hold": HOLD if await _exam_open(db, owner) else None,
+        "test": _test_summary(session, answers, zone),
+    }
+
+
+async def _test_answers_for(db, owner: str, zone: ZoneInfo, uid: str) -> list[dict]:
+    """The question's answers in finished tests that need a walkthrough, newest first."""
+    by_test: dict[str, list[dict]] = defaultdict(list)
+    for row in await _test_rows(db, owner, uid=uid):
+        by_test[row.data["pyq_session_id"]].append(reattempt(row, zone))
+    found = []
+    for test_id, receipts in by_test.items():
+        session = await _row(db, owner, "pyq_sessions", test_id)
+        if session is None or session.data.get("status") != "completed":
+            continue
+        found.extend(
+            {**r, "test_id": test_id}
+            for r in _last_answers(receipts)
+            if r["category"] in NEEDS_WALKTHROUGH
+        )
+    return sorted(found, key=lambda r: _moment(r["attempted_at"]) or now_min(), reverse=True)
+
+
+async def _view_after_write(db, owner: str, uid: str, stored: dict) -> dict:
+    """The page the new walkthrough shows on: its re-attempt, or the test it came from."""
+    zone = await _zone(db, owner)
+    if await _receipts(db, owner, zone, uid=uid):
+        return await question_view(db, owner, uid)
+    if stored.get("test_id"):
+        return await test_question_view(db, owner, stored["test_id"], uid)
+    raise HTTPException(404, "There is no re-attempt of that question yet.")
+
+
+# ---------------------------------------------------------------------------------------------
 # The scheduled check
 
 
@@ -700,46 +984,63 @@ async def _queues(db, owner: str, zone: ZoneInfo, day: date) -> tuple[list[dict]
                 }
             )
             continue
-        similar = stored["similar"]
-        if len(similar) >= MAX_SIMILAR or any(q["id"] not in saved.answers for q in similar):
+        item = _follow_up(uid, stored, saved, final)
+        if item:
+            follow_up.append(item)
+    # Walkthroughs from other days and from finished tests: a learner who marks one still
+    # shaky, or misses its last question, gets the follow-up at the next check, whatever the day.
+    seen = {final["question_uid"] for final, _ in finals(receipts)}
+    for uid, stored in saved.walkthroughs.items():
+        if uid in seen:
             continue
-        feeling = saved.feelings.get(uid)
-        last = similar[-1] if similar else None
-        reason = None
-        if (
-            feeling
-            and feeling["feeling"] == "shaky"
-            and feeling.get("similar_count") == len(similar)
-        ):
-            reason = "shaky"
-        elif last and saved.answers[last["id"]]["correct"] is False:
-            reason = "missed-similar"
-        elif final["outcome"] == "wrong" and (_moment(final["attempted_at"]) or now_min()) > (
-            _moment(stored["updated_at"]) or now_min()
-        ):
-            reason = "wrong-again"
-        if reason:
-            follow_up.append(
-                {
-                    "question_uid": uid,
-                    "title": stored["title"],
-                    "paper_label": final["paper_label"],
-                    "image_path": final["image_path"],
-                    "reason": reason,
-                    "similar_so_far": [
-                        {
-                            "type": q["type"],
-                            "kind": q["kind"],
-                            "prompt": q["prompt"],
-                            "key": q["answer"],
-                            "answered": saved.answers[q["id"]]["answer"],
-                            "correct": saved.answers[q["id"]]["correct"],
-                        }
-                        for q in similar
-                    ],
-                }
-            )
+        # The answer the walkthrough was written for supplies the paper and its image.
+        source = await _row(db, owner, "pyq_attempts", stored.get("source_attempt_id"))
+        item = _follow_up(uid, stored, saved, reattempt(source, zone) if source else None)
+        if item:
+            follow_up.append({**item, "test_id": stored.get("test_id")})
     return authoring, follow_up
+
+
+def _follow_up(uid: str, stored: dict, saved: Saved, final: dict | None) -> dict | None:
+    """Two more similar questions when the learner asked for them or missed the last one."""
+    similar = stored["similar"]
+    if len(similar) >= MAX_SIMILAR or any(q["id"] not in saved.answers for q in similar):
+        return None
+    feeling = saved.feelings.get(uid)
+    last = similar[-1] if similar else None
+    reason = None
+    if feeling and feeling["feeling"] == "shaky" and feeling.get("similar_count") == len(similar):
+        reason = "shaky"
+    elif last and saved.answers[last["id"]]["correct"] is False:
+        reason = "missed-similar"
+    elif (
+        final
+        and final["outcome"] == "wrong"
+        and (_moment(final["attempted_at"]) or now_min())
+        > (_moment(stored["updated_at"]) or now_min())
+    ):
+        reason = "wrong-again"
+    if not reason:
+        return None
+    return {
+        "question_uid": uid,
+        "title": stored["title"],
+        "paper_label": final["paper_label"] if final else None,
+        "image_path": final["image_path"] if final else None,
+        "reason": reason,
+        "similar_so_far": [
+            {
+                "type": q["type"],
+                "kind": q["kind"],
+                "difficulty": q.get("difficulty"),
+                "prompt": q["prompt"],
+                "key": q["answer"],
+                "answered": saved.answers[q["id"]]["answer"],
+                "correct": saved.answers[q["id"]]["correct"],
+            }
+            for q in similar
+        ],
+    }
 
 
 def now_min() -> datetime:
@@ -782,14 +1083,23 @@ async def add_walkthrough(db, owner: str, draft: WalkthroughDraft) -> dict:
     await ensure_no_exam(db, owner)
     zone = await _zone(db, owner)
     receipts = await _receipts(db, owner, zone, uid=draft.question_uid)
-    if not receipts:
-        raise HTTPException(404, "A walkthrough needs a saved re-attempt of that question.")
+    from_tests = [] if receipts else await _test_answers_for(db, owner, zone, draft.question_uid)
+    if not receipts and not from_tests:
+        raise HTTPException(
+            404,
+            "A walkthrough needs a saved re-attempt of that question, or a finished test where "
+            "it was answered wrong, unsure or skipped.",
+        )
     key = f"walkthrough:{draft.question_uid}"
     if await _owned(db, owner, COLLECTION, key):
         raise HTTPException(
             409, "That question already has a walkthrough. Add similar questions instead."
         )
-    latest = max(receipts, key=lambda r: _moment(r["attempted_at"]) or now_min())
+    latest = (
+        max(receipts, key=lambda r: _moment(r["attempted_at"]) or now_min())
+        if receipts
+        else from_tests[0]
+    )
     now = datetime.now(UTC).isoformat()
     data = draft.model_dump(mode="json", exclude={"similar", "key_check"})
     data.update(
@@ -799,8 +1109,42 @@ async def add_walkthrough(db, owner: str, draft: WalkthroughDraft) -> dict:
         created_at=now,
         updated_at=now,
     )
+    if not receipts:
+        data["test_id"] = latest["test_id"]
     await _write(db, owner, key, data)
-    return await question_view(db, owner, draft.question_uid)
+    return await _view_after_write(db, owner, draft.question_uid, data)
+
+
+async def revise_walkthrough(db, owner: str, draft: WalkthroughDraft) -> dict:
+    """Rewrite a walkthrough. Answered similar questions stay, with their answers, ahead of the
+    new set; unanswered ones give way to it. Feelings and answers are never touched."""
+    await ensure_no_exam(db, owner)
+    key = f"walkthrough:{draft.question_uid}"
+    await lock_identity(db, COLLECTION, owner, key)
+    row = await _owned(db, owner, COLLECTION, key)
+    if row is None:
+        raise HTTPException(404, "That question has no walkthrough yet. Add one instead.")
+    answers = await _all(db, owner, "answer:")
+    kept = [question for question in row.data["similar"] if question["id"] in answers]
+    if len(kept) + len(draft.similar) > MAX_SIMILAR:
+        raise HTTPException(409, f"A walkthrough holds at most {MAX_SIMILAR} similar questions.")
+    now = datetime.now(UTC).isoformat()
+    data = draft.model_dump(mode="json", exclude={"similar", "key_check"})
+    data.update(
+        source_attempt_id=row.data.get("source_attempt_id"),
+        day=row.data.get("day"),
+        similar=[
+            *({**question, "position": index} for index, question in enumerate(kept)),
+            *_store_similar(draft.similar, len(kept), now),
+        ],
+        created_at=row.data.get("created_at", now),
+        updated_at=now,
+        revised_at=now,
+    )
+    if row.data.get("test_id"):
+        data["test_id"] = row.data["test_id"]
+    await _write(db, owner, key, data)
+    return await _view_after_write(db, owner, draft.question_uid, data)
 
 
 async def append_similar(db, owner: str, uid: str, draft: SimilarAppend) -> dict:
@@ -816,7 +1160,7 @@ async def append_similar(db, owner: str, uid: str, draft: SimilarAppend) -> dict
     data["similar"] = [*data["similar"], *_store_similar(draft.similar, len(data["similar"]), now)]
     data["updated_at"] = now
     await _write(db, owner, key, data)
-    return await question_view(db, owner, uid)
+    return await _view_after_write(db, owner, uid, data)
 
 
 async def answer_similar(db, owner: str, similar_id: str, draft: AnswerDraft) -> dict:
