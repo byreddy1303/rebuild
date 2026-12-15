@@ -23,10 +23,14 @@ come before anything here.
   (commit 18146bb; old apps in `app-backups/rebuild-before-step8-20261212.app` and
   `rebuild-before-seedfix-20261212.app`, database backup
   `backups/rebuild_before_rename_20261212-013853.db`).
-  The latest reinstall was on 2026-12-15 with PYQ practice sets in Previous tests (commit
-  ce1a7e3; old app in `app-backups/rebuild-before-practice-sets-20261215.app`, database backup
-  `backups/rebuild_before_practice_sets_20261215-124513.db`). The one before it, earlier that day,
-  added Previous tests (commit a1413da; `app-backups/rebuild-before-previous-tests-20261215.app`,
+  The latest reinstall was on 2026-12-15 at 19:02 with graded Debrief walkthroughs and
+  walkthroughs for finished tests (commit 0567fe4; old app in
+  `app-backups/rebuild-before-graded-debrief-20261215.app`, database backup
+  `backups/rebuild_before_graded_debrief_20261215-190141.db`). Before it that day: PYQ practice
+  sets in Previous tests (commit ce1a7e3; old app in
+  `app-backups/rebuild-before-practice-sets-20261215.app`, database backup
+  `backups/rebuild_before_practice_sets_20261215-124513.db`), and before that Previous tests
+  (commit a1413da; `app-backups/rebuild-before-previous-tests-20261215.app`,
   `backups/rebuild_before_previous_tests_20261215-092601.db`).
 - The project was renamed from HETU to rebuild on 2026-12-12: the GitHub repository is now
   `byreddy1303/rebuild`, the data folder `~/Library/Application Support/rebuild` with `rebuild.db`,
