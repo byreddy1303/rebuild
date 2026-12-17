@@ -116,7 +116,8 @@ they finish should leave nothing to look up elsewhere.
 
 Text supports paragraphs, `- ` and `1. ` lists, `**bold**`, and maths as `$…$` or a paragraph of
 `$$…$$`. Nothing is read as HTML, and there is no inline code: backticks show as they are, so
-write names such as malloc or read() as plain text.
+write names such as malloc or read() as plain text. There are no tables either: a row of pipes
+shows as it is, so write rows of data as a `- ` list.
 
 The learner's own notes (their reason, fix and flag) are shown separately. Never copy them into
 `likely_slip`, and never present a guess as their reasoning.
