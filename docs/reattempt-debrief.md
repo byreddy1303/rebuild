@@ -14,7 +14,7 @@ saying how sure they are before the key and the full solution appear.
   answers. The similar questions use the practice view's controls and keys (1–6, Q W E, Return).
 
 Finished tests get the same treatment, for **every** answered question (the learner asked for
-this on 17 December 2026). "From your tests", on Mistakes and on the day page, lists each completed
+this on 17 December 2026). "From your practice sets and tests", on Mistakes and on the day page, lists each completed
 PYQ test or practice set finished on or after `TESTS_SINCE` (13 December 2026), and any older one
 with a walkthrough; a test's report links to them. The test page (`/reattempts/debrief/tests/{id}`,
 pattern 10) lists all its answers in the order of the test (its last answer to each question);

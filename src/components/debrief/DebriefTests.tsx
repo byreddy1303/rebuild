@@ -29,7 +29,7 @@ export default function DebriefTests() {
   return (
     <section aria-labelledby="debrief-tests" className="debrief debrief-tests">
       <h2 id="debrief-tests" className="debrief-heading">
-        From your tests
+        From your practice sets and tests
       </h2>
       <ul className="debrief-card debrief-rows">
         {tests.data.map((test) => (

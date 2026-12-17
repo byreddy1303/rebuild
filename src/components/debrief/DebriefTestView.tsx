@@ -77,7 +77,9 @@ export default function DebriefTestView({ testId }: { testId: string }) {
           empty={
             <>
               <p className="debrief-subhead">No answers to go over</p>
-              <p className="debrief-secondary">This test has no answered questions with a key.</p>
+              <p className="debrief-secondary">
+                None of the answered questions here has a key yet.
+              </p>
               <Link className="debrief-action" to={debriefPath()}>
                 Go to the debrief
               </Link>
