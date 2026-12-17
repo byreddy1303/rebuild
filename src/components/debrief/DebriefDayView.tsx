@@ -1,23 +1,19 @@
-import { ChevronLeft, ChevronRight, ClipboardList, Info } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Info } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import PageHeader from '@/components/layout/PageHeader';
 import {
   clockTime,
   daySentence,
   debriefPath,
-  debriefTestPath,
   longDay,
   shiftDay,
   shortDay,
-  testName,
-  testTopics,
   useDebriefDay,
   useDebriefDays,
-  useDebriefTests,
-  type DebriefDay,
-  type DebriefTestListing
+  type DebriefDay
 } from '@/lib/reattempt-debrief';
 import DebriefQueue from './DebriefQueue';
+import DebriefTests from './DebriefTests';
 import { useDelayed } from './useDelayed';
 
 /**
@@ -26,7 +22,7 @@ import { useDelayed } from './useDelayed';
  */
 
 function CheckLine({ view }: { view: DebriefDay }) {
-  const parts = ['Walkthroughs are written at 1 PM, 5 PM, 9 PM and 11 PM.'];
+  const parts = ['Walkthroughs are written every two hours from 9 AM to 11 PM.'];
   if (view.check) parts.push(`Last check ${clockTime(view.check.checked_at)}.`);
   if (view.next_check_at) parts.push(`Next at ${clockTime(view.next_check_at)}.`);
   return <p className="debrief-secondary">{parts.join(' ')}</p>;
@@ -92,62 +88,6 @@ function DayNav({ day, today }: { day: string; today: string }) {
         </Link>
       ) : null}
     </nav>
-  );
-}
-
-/** Finished tests whose wrong and unsure answers have walkthroughs. */
-/** "5 to do, 16 still being written" until every answer has its walkthrough. */
-function testProgress(test: DebriefTestListing): string {
-  const left = test.ready - test.done;
-  const coming = test.needing - test.ready;
-  const now = left === 0 ? `All ${test.ready} done` : `${left} of ${test.ready} to do`;
-  return coming > 0 ? `${now}, ${coming} still being written` : now;
-}
-
-function FromTests() {
-  const tests = useDebriefTests();
-  if (!tests.data || tests.data.length === 0) return null;
-  return (
-    <section aria-labelledby="debrief-tests" className="debrief-tests">
-      <h2 id="debrief-tests" className="debrief-heading">
-        From your tests
-      </h2>
-      <ul className="debrief-card debrief-rows">
-        {tests.data.map((test) => (
-          <li key={test.test_id}>
-            <Link className="debrief-row" to={debriefTestPath(test.test_id)}>
-              <ClipboardList
-                className="debrief-row__icon"
-                size={20}
-                strokeWidth={1.7}
-                aria-hidden
-              />
-              <span className="debrief-row__main">
-                <span className="debrief-row__title">
-                  {testName(test)}
-                  {test.day ? `, ${longDay(test.day)}` : ''}
-                </span>
-                {testTopics(test) ? (
-                  <span className="debrief-row__meta">{testTopics(test)}.</span>
-                ) : null}
-                <span className="debrief-row__meta">
-                  {test.counts.wrong} wrong of {test.counts.questions} answered.
-                </span>
-              </span>
-              <span className="debrief-row__state" data-ready={test.done < test.ready || undefined}>
-                {testProgress(test)}
-              </span>
-              <ChevronRight
-                className="debrief-row__chevron"
-                size={16}
-                strokeWidth={1.7}
-                aria-hidden
-              />
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }
 
@@ -222,7 +162,7 @@ export default function DebriefDayView({ day: requestedDay }: { day?: string }) 
         }
       />
 
-      <FromTests />
+      <DebriefTests />
     </div>
   );
 }

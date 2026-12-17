@@ -87,6 +87,12 @@ function Result({ question, result }: { question: SimilarQuestion; result: Simil
           <Prose>{result.idea}</Prose>
         </>
       ) : null}
+      {result.intuition ? (
+        <>
+          <h3 className="debrief-result__why">The picture first</h3>
+          <Prose>{result.intuition}</Prose>
+        </>
+      ) : null}
       <h3 className="debrief-result__why">The full solution</h3>
       <Prose>{result.explanation}</Prose>
       {result.choice_notes && question.choices ? (
@@ -114,6 +120,24 @@ function Result({ question, result }: { question: SimilarQuestion; result: Simil
           <h3 className="debrief-result__why">The trap</h3>
           <Prose>{result.trap}</Prose>
         </div>
+      ) : null}
+      {result.gate_trick ? (
+        <>
+          <h3 className="debrief-result__why">GATE trick</h3>
+          <Prose>{result.gate_trick}</Prose>
+        </>
+      ) : null}
+      {result.remember && result.remember.length > 0 ? (
+        <>
+          <h3 className="debrief-result__why">Remember</h3>
+          <ul className="debrief-result__remember">
+            {result.remember.map((line) => (
+              <li key={line}>
+                <Prose inline>{line}</Prose>
+              </li>
+            ))}
+          </ul>
+        </>
       ) : null}
       <p className="debrief-meta">
         {KIND_WORD[question.kind] ?? 'Similar question'}. Key checked: {result.checked_by}.

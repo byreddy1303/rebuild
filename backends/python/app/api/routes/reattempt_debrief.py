@@ -20,8 +20,14 @@ async def day_view(day: date, identity: CurrentUser, db: DbDep):
 
 
 @router.post("/checks")
-async def run_check(identity: CurrentUser, db: DbDep, day: date | None = None):
-    result = await service.run_check(db, identity.user_id, day)
+async def run_check(
+    identity: CurrentUser,
+    db: DbDep,
+    day: date | None = None,
+    payload: service.CheckDraft | None = None,
+):
+    claim = payload.claim if payload else 0
+    result = await service.run_check(db, identity.user_id, day, claim=claim)
     await db.commit()
     return result
 

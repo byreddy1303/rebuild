@@ -112,6 +112,7 @@ function question(similar: SimilarQuestion[] = [NAT, MCQ]): DebriefQuestion {
       answer: '**6596**',
       cross_check: 'The offset 452 is below 2048, so it stays inside the frame.',
       nuances: ['The frame number is not the page number.'],
+      gate_tricks: ['Read the offset off the low bits when the page size is a power of two.'],
       likely_slip: {
         your_answer: 'You gave 6400.',
         hypothesis: 'Possibly an offset of 256 was dropped.'
@@ -284,6 +285,9 @@ describe('re-attempt debrief', () => {
         explanation: '9000 = 2 × 4096 + 808.',
         choice_notes: null,
         trap: 'Adding the page number instead of the frame number.',
+        intuition: 'The house number rides along; only the street is renamed.',
+        gate_trick: 'With 4 KB pages the offset is the low 12 bits.',
+        remember: ['Only the page number is swapped.'],
         checked_by: 'Computed in Python'
       }
     };
@@ -311,6 +315,9 @@ describe('re-attempt debrief', () => {
     expect(screen.getByText('9000 = 2 × 4096 + 808.')).toBeInTheDocument();
     expect(screen.getByText('The offset passes through unchanged.')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'The trap' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'GATE trick' })).toBeInTheDocument();
+    expect(screen.getByText('With 4 KB pages the offset is the low 12 bits.')).toBeInTheDocument();
+    expect(screen.getByText('Only the page number is swapped.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Go to question 2' }));
     await waitFor(() => expect(screen.getByText('Where does 3071 go?')).toBeInTheDocument());
     expect(screen.getByText('Level 2, GATE hard')).toBeInTheDocument();
@@ -328,6 +335,7 @@ describe('re-attempt debrief', () => {
     expect(screen.getByText('Why this step')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Check it another way' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Subtle points' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'GATE tricks and tips' })).toBeInTheDocument();
     expect(screen.getByText(/A guess from your answer, not a diagnosis/)).toBeInTheDocument();
     expect(screen.getByText('What you noted yourself')).toBeInTheDocument();
     expect(screen.getByText('Reason: Forgot a formula or fact')).toBeInTheDocument();

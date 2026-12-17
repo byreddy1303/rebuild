@@ -1,5 +1,5 @@
 import { useRef, type KeyboardEvent } from 'react';
-import { ChevronRight, Info, Lightbulb, Telescope } from 'lucide-react';
+import { ChevronRight, Info, Lightbulb, Telescope, Zap } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/Button';
 import PyqQuestionContent from '@/components/pyq/PyqQuestionContent';
@@ -191,10 +191,29 @@ function WalkthroughBody({
         </section>
       ) : null}
 
+      {w.gate_tricks && w.gate_tricks.length > 0 ? (
+        <section aria-labelledby="debrief-tricks" className="debrief-tricks">
+          <h2 id="debrief-tricks" className="debrief-heading">
+            <Zap size={18} strokeWidth={1.7} aria-hidden /> GATE tricks and tips
+          </h2>
+          <ul className="debrief-nuances">
+            {w.gate_tricks.map((line) => (
+              <li key={line}>
+                <Prose>{line}</Prose>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
       {w.likely_slip || r.learner_note ? (
         <section aria-labelledby="debrief-slip" className="debrief-slip">
           <h2 id="debrief-slip" className="debrief-heading">
-            {r.outcome === 'skipped' ? 'Where to start next time' : 'Where it likely went wrong'}
+            {r.outcome === 'skipped'
+              ? 'Where to start next time'
+              : r.outcome === 'right'
+                ? 'Making it certain'
+                : 'Where it likely went wrong'}
           </h2>
           {w.likely_slip ? (
             <>

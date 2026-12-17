@@ -6,7 +6,7 @@ import '@/components/debrief/debrief.css';
 
 /**
  * Mistakes → Debrief: the day's re-attempts (`/reattempts/debrief/:day`), a finished test's
- * wrong and unsure answers (`/reattempts/debrief/tests/:testId`), and one question of either.
+ * answers (`/reattempts/debrief/tests/:testId`), and one question of either.
  */
 export default function Debrief() {
   const { day, testId, questionUid } = useParams();

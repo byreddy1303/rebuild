@@ -14,8 +14,8 @@ import DebriefQueue from './DebriefQueue';
 import { useDelayed } from './useDelayed';
 
 /**
- * Pattern 10 (Inbox / Activity Feed, variant A): a finished test's wrong, unsure and skipped
- * answers as a queue to work through, in paper order, with To do, Done and All.
+ * Pattern 10 (Inbox / Activity Feed, variant A): every answer of a finished test as a queue to
+ * work through, in paper order, with To do, Done and All. Wrong and unsure ones are written first.
  */
 export default function DebriefTestView({ testId }: { testId: string }) {
   const query = useDebriefTest(testId);
@@ -37,8 +37,8 @@ export default function DebriefTestView({ testId }: { testId: string }) {
         title={name}
         description={
           view
-            ? `${view.day ? `${longDay(view.day)}. ` : ''}${topics ? `${topics}. ` : ''}Each wrong, unsure or skipped answer has a walkthrough and similar questions to try.`
-            : 'Each wrong, unsure or skipped answer has a walkthrough and similar questions to try.'
+            ? `${view.day ? `${longDay(view.day)}. ` : ''}${topics ? `${topics}. ` : ''}Every answer gets a walkthrough and similar questions to try, wrong and unsure ones first.`
+            : 'Every answer gets a walkthrough and similar questions to try, wrong and unsure ones first.'
         }
       />
 
@@ -76,8 +76,8 @@ export default function DebriefTestView({ testId }: { testId: string }) {
           waiting={() => 'No walkthrough yet'}
           empty={
             <>
-              <p className="debrief-subhead">Every answer in this test was right and sure</p>
-              <p className="debrief-secondary">There is nothing here to go over.</p>
+              <p className="debrief-subhead">No answers to go over</p>
+              <p className="debrief-secondary">This test has no answered questions with a key.</p>
               <Link className="debrief-action" to={debriefPath()}>
                 Go to the debrief
               </Link>

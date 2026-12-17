@@ -30,7 +30,12 @@ from app.services.study_memory import _owned
 
 COLLECTION = "reattempt_debrief"
 #: When the scheduled check runs, in the learner's time zone. The task's schedule matches.
-CHECK_HOURS = (13, 17, 21, 23)
+CHECK_HOURS = (9, 11, 13, 15, 17, 19, 21, 23)
+#: How long a scheduled run holds the questions it took, so a run that starts meanwhile writes
+#: different ones.
+CLAIM_MINUTES = 150
+#: The most questions one check hands out.
+MAX_CLAIM = 8
 #: The most similar questions one walkthrough collects, follow-ups and revisions included.
 MAX_SIMILAR = 14
 #: A walkthrough's own set: four or five questions that climb these levels in order.
@@ -49,6 +54,12 @@ CATEGORY_ORDER = (
     "ungraded",
 )
 NEEDS_WALKTHROUGH = frozenset(CATEGORY_ORDER[:4])
+#: In a finished test every answered question gets a walkthrough, right and sure ones too;
+#: the wrong and unsure ones are written first. Only questions with no key are left out.
+TEST_NEEDS = frozenset(CATEGORY_ORDER[:5])
+#: The scheduled check writes walkthroughs for tests finished on or after this day (the
+#: learner asked on 17 December 2026 for every test from the four days before onwards).
+TESTS_SINCE = date(2026, 12, 13)
 PROVENANCE = "Assistant-written walkthrough. Similar questions are original, not official PYQs."
 HOLD = "An exam is open or paused. Finish it first; the debrief waits here."
 IMAGE = re.compile(r"<img[^>]+src=\"(/pyq/[^\"]+)\"", re.IGNORECASE)
@@ -91,6 +102,12 @@ class Similar(Draft):
     choice_notes: list[_text(1500)] | None = None
     #: The tempting wrong path and exactly where it breaks.
     trap: _text(2500) | None = None
+    #: The picture behind this question in plain words, before any rule.
+    intuition: _text(3000, 40)
+    #: The fastest safe route in the exam: a shortcut, an elimination or a check.
+    gate_trick: _text(1500, 20)
+    #: One to three lines worth memorising from this question.
+    remember: list[_text(300, 3)] = Field(min_length=1, max_length=3)
     #: How the key was checked, for example "Solved twice; computed in Python".
     checked_by: _text(300, 3)
 
@@ -177,9 +194,12 @@ class WalkthroughDraft(Draft):
     cross_check: _text(4000) | None = None
     #: Subtle points: what changes if one detail changes, and the traps examiners set.
     nuances: list[_text(2000, 20)] = Field(min_length=1, max_length=8)
+    #: GATE tricks and tips: shortcuts, eliminations, quick checks and time savers for this
+    #: kind of question, each with why it is safe.
+    gate_tricks: list[_text(2000, 20)] = Field(min_length=1, max_length=6)
     #: An assistant hypothesis about the slip, kept apart from the learner's own note.
     likely_slip: Slip | None = None
-    remember: list[_text(300, 3)] = Field(min_length=1, max_length=5)
+    remember: list[_text(300, 3)] = Field(min_length=1, max_length=6)
     #: Four or five questions, level 1 first.
     similar: list[Similar] = Field(min_length=SET_SIZE[0], max_length=SET_SIZE[1])
     provenance: _text(200, 3) = PROVENANCE
@@ -566,6 +586,9 @@ def _result(question: dict, answer: dict | None) -> dict | None:
         "explanation": question["explanation"],
         "choice_notes": question.get("choice_notes"),
         "trap": question.get("trap"),
+        "intuition": question.get("intuition"),
+        "gate_trick": question.get("gate_trick"),
+        "remember": question.get("remember"),
         "checked_by": question["checked_by"],
     }
 
@@ -602,6 +625,7 @@ def _walkthrough_view(stored: dict, saved: Saved) -> dict:
             "answer",
             "cross_check",
             "nuances",
+            "gate_tricks",
             "likely_slip",
             "remember",
             "provenance",
@@ -629,10 +653,10 @@ def _store_similar(questions: list[Similar], start: int, now: str) -> list[dict]
     return stored
 
 
-def _state(final: dict, saved: Saved) -> str:
+def _state(final: dict, saved: Saved, needs: frozenset = NEEDS_WALKTHROUGH) -> str:
     if final["question_uid"] in saved.walkthroughs:
         return "ready"
-    return "waiting" if final["category"] in NEEDS_WALKTHROUGH else "not-needed"
+    return "waiting" if final["category"] in needs else "not-needed"
 
 
 # ---------------------------------------------------------------------------------------------
@@ -736,9 +760,9 @@ async def question_view(
 # ---------------------------------------------------------------------------------------------
 # Finished tests
 #
-# A finished PYQ practice set or exam can have walkthroughs too, for the questions answered
-# wrong, unsure or skipped in it. A question has one walkthrough however it was reached, so a
-# later re-attempt of the same question shows the same walkthrough.
+# A finished PYQ practice set or exam can have walkthroughs too, for every question answered in
+# it (the wrong, unsure and skipped ones are written first). A question has one walkthrough
+# however it was reached, so a later re-attempt of the same question shows the same walkthrough.
 
 
 def _words(slug: str) -> str:
@@ -828,8 +852,9 @@ async def _test_context(db, owner: str, receipt: dict) -> dict:
 
 
 def _item(final: dict, saved: Saved, count: int = 1) -> dict:
+    """One answer of a finished test, which gets a walkthrough whatever its outcome."""
     uid = final["question_uid"]
-    state = _state(final, saved)
+    state = _state(final, saved, TEST_NEEDS)
     practice = saved.progress(uid)
     return {
         "reattempt": final,
@@ -845,8 +870,27 @@ def _item(final: dict, saved: Saved, count: int = 1) -> dict:
     }
 
 
+def _test_order(answers: list[dict], session: Record) -> list[dict]:
+    """A test's answers that get walkthroughs, in paper order."""
+    order = {uid: index for index, uid in enumerate(session.data.get("question_uids") or [])}
+    return sorted(
+        (r for r in answers if r["category"] in TEST_NEEDS),
+        key=lambda r: (order.get(r["question_uid"], len(order)), r["attempted_at"] or ""),
+    )
+
+
+def _covered(session: Record, zone: ZoneInfo) -> bool:
+    """Whether the scheduled check writes this test's walkthroughs."""
+    finished = _local_day(session.data.get("completed_at"), zone)
+    return (
+        session.data.get("status") == "completed"
+        and finished is not None
+        and (finished >= TESTS_SINCE)
+    )
+
+
 async def tests(db, owner: str) -> list[dict]:
-    """Finished tests that have at least one walkthrough, newest first."""
+    """Finished tests the scheduled check covers, or that have a walkthrough, newest first."""
     zone = await _zone(db, owner)
     saved = await Saved.load(db, owner)
     by_test: dict[str, list[dict]] = defaultdict(list)
@@ -855,12 +899,12 @@ async def tests(db, owner: str) -> list[dict]:
     result = []
     for test_id, receipts in by_test.items():
         answers = _last_answers(receipts)
-        needing = [r for r in answers if r["category"] in NEEDS_WALKTHROUGH]
+        needing = [r for r in answers if r["category"] in TEST_NEEDS]
         ready = [r for r in needing if r["question_uid"] in saved.walkthroughs]
-        if not ready:
-            continue
         session = await _row(db, owner, "pyq_sessions", test_id)
         if session is None or session.data.get("status") != "completed":
+            continue
+        if not ready and not (needing and _covered(session, zone)):
             continue
         items = [_item(r, saved) for r in ready]
         result.append(
@@ -882,15 +926,10 @@ async def test_view(db, owner: str, test_id: str) -> dict:
     answers = _last_answers(
         [reattempt(row, zone) for row in await _test_rows(db, owner, test_id=test_id)]
     )
-    order = {uid: index for index, uid in enumerate(session.data.get("question_uids") or [])}
-    needing = sorted(
-        (r for r in answers if r["category"] in NEEDS_WALKTHROUGH),
-        key=lambda r: (order.get(r["question_uid"], len(order)), r["attempted_at"] or ""),
-    )
     return {
         **_test_summary(session, answers, zone),
         "counts": counts(answers),
-        "items": [_item(r, saved) for r in needing],
+        "items": [_item(r, saved) for r in _test_order(answers, session)],
         "hold": HOLD if await _exam_open(db, owner) else None,
     }
 
@@ -912,7 +951,7 @@ async def test_question_view(db, owner: str, test_id: str, uid: str) -> dict:
         "reattempt": final,
         "history": [final],
         "walkthrough": _walkthrough_view(stored, saved) if stored else None,
-        "walkthrough_state": _state(final, saved),
+        "walkthrough_state": _state(final, saved, TEST_NEEDS),
         "next_check_at": None,
         "hold": HOLD if await _exam_open(db, owner) else None,
         "test": _test_summary(session, answers, zone),
@@ -920,7 +959,7 @@ async def test_question_view(db, owner: str, test_id: str, uid: str) -> dict:
 
 
 async def _test_answers_for(db, owner: str, zone: ZoneInfo, uid: str) -> list[dict]:
-    """The question's answers in finished tests that need a walkthrough, newest first."""
+    """The question's answers in finished tests, newest first."""
     by_test: dict[str, list[dict]] = defaultdict(list)
     for row in await _test_rows(db, owner, uid=uid):
         by_test[row.data["pyq_session_id"]].append(reattempt(row, zone))
@@ -932,7 +971,7 @@ async def _test_answers_for(db, owner: str, zone: ZoneInfo, uid: str) -> list[di
         found.extend(
             {**r, "test_id": test_id}
             for r in _last_answers(receipts)
-            if r["category"] in NEEDS_WALKTHROUGH
+            if r["category"] in TEST_NEEDS
         )
     return sorted(found, key=lambda r: _moment(r["attempted_at"]) or now_min(), reverse=True)
 
@@ -1047,8 +1086,82 @@ def now_min() -> datetime:
     return datetime.min.replace(tzinfo=UTC)
 
 
-async def run_check(db, owner: str, day: date | None = None, now: datetime | None = None) -> dict:
-    """Count a day's re-attempts and list what the scheduled check should write next."""
+class CheckDraft(Draft):
+    #: Take this many questions to write (and as many follow-ups), holding them for
+    #: CLAIM_MINUTES so a run that starts meanwhile is given different ones. 0 lists everything.
+    claim: int = Field(default=0, ge=0, le=MAX_CLAIM)
+
+
+async def _test_queue(db, owner: str, zone: ZoneInfo, saved: Saved, skip: set[str]) -> list[dict]:
+    """Answers in covered finished tests without a walkthrough: wrong and unsure first, then
+    newest test first, then paper order."""
+    by_test: dict[str, list[dict]] = defaultdict(list)
+    for row in await _test_rows(db, owner):
+        by_test[row.data["pyq_session_id"]].append(reattempt(row, zone))
+    ranked = []
+    for test_id, receipts in by_test.items():
+        session = await _row(db, owner, "pyq_sessions", test_id)
+        if session is None or not _covered(session, zone):
+            continue
+        answers = _last_answers(receipts)
+        summary = _test_summary(session, answers, zone)
+        finished = _moment(session.data.get("completed_at")) or now_min()
+        for position, final in enumerate(_test_order(answers, session)):
+            if final["question_uid"] in saved.walkthroughs:
+                continue
+            rank = (CATEGORY_ORDER.index(final["category"]), -finished.timestamp(), position)
+            ranked.append((rank, final, summary, position + 1))
+    ranked.sort(key=lambda entry: entry[0])
+    queue = []
+    for _, final, summary, position in ranked:
+        uid = final["question_uid"]
+        if uid in skip:
+            continue
+        skip.add(uid)
+        queue.append(
+            {
+                "question_uid": uid,
+                "attempt_id": final["attempt_id"],
+                "category": final["category"],
+                "paper_label": final["paper_label"],
+                "question_number": final["question_number"],
+                "subject": final["subject"],
+                "topic": final["topic"],
+                "type": final["type"],
+                "marks": final["marks"],
+                "image_path": final["image_path"],
+                "question_html": None if final["image_path"] else final["question_html"],
+                "your_answer": final["selected"],
+                "key": final["key"],
+                "tolerance": final["tolerance"],
+                "confidence": final["confidence"],
+                "time_spent_sec": final["time_spent_sec"],
+                "test_id": summary["test_id"],
+                "test": f"{summary['subject']}, {summary['day']}",
+                "test_position": position,
+                **await _test_context(db, owner, final),
+            }
+        )
+    return queue
+
+
+async def _claimed(db, owner: str, kind: str, now: datetime) -> set[str]:
+    """Questions a run took in the last CLAIM_MINUTES: kind is "walkthrough" or "follow-up"."""
+    claims = await _all(db, owner, f"claim:{kind}:")
+    return {
+        uid for uid, claim in claims.items() if (_moment(claim.get("until")) or now_min()) > now
+    }
+
+
+async def run_check(
+    db,
+    owner: str,
+    day: date | None = None,
+    now: datetime | None = None,
+    claim: int = 0,
+) -> dict:
+    """Count a day's re-attempts and list what the scheduled check should write next: today's
+    re-attempts first, then the answers of finished tests."""
     zone = await _zone(db, owner)
     now = now or datetime.now(UTC)
     day = day or now.astimezone(zone).date()
@@ -1066,6 +1179,30 @@ async def run_check(db, owner: str, day: date | None = None, now: datetime | Non
         receipts = [r for r in await _receipts(db, owner, zone) if r["day"] == day.isoformat()]
         record["counts"] = counts([final for final, _ in finals(receipts)])
         authoring, follow_up = await _queues(db, owner, zone, day)
+        saved = await Saved.load(db, owner)
+        authoring += await _test_queue(
+            db, owner, zone, saved, {task["question_uid"] for task in authoring}
+        )
+        writing = await _claimed(db, owner, "walkthrough", now)
+        following = await _claimed(db, owner, "follow-up", now)
+        authoring = [task for task in authoring if task["question_uid"] not in writing]
+        follow_up = [task for task in follow_up if task["question_uid"] not in following]
+        record["waiting"] = {
+            "walkthroughs": len(authoring),
+            "from_tests": sum(1 for task in authoring if task.get("test_id")),
+            "follow_ups": len(follow_up),
+        }
+        if claim:
+            authoring, follow_up = authoring[:claim], follow_up[:claim]
+            until = (now + timedelta(minutes=CLAIM_MINUTES)).isoformat()
+            for kind, tasks in (("walkthrough", authoring), ("follow-up", follow_up)):
+                for task in tasks:
+                    await _write(
+                        db,
+                        owner,
+                        f"claim:{kind}:{task['question_uid']}",
+                        {"claimed_at": now.isoformat(), "until": until},
+                    )
     await _write(db, owner, f"check:{day.isoformat()}", record)
     return {
         **record,
@@ -1088,7 +1225,7 @@ async def add_walkthrough(db, owner: str, draft: WalkthroughDraft) -> dict:
         raise HTTPException(
             404,
             "A walkthrough needs a saved re-attempt of that question, or a finished test where "
-            "it was answered wrong, unsure or skipped.",
+            "it was answered.",
         )
     key = f"walkthrough:{draft.question_uid}"
     if await _owned(db, owner, COLLECTION, key):

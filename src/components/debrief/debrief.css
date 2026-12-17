@@ -696,6 +696,23 @@ a.debrief-row:hover .debrief-row__title {
   font-size: 16px;
   line-height: 24px;
 }
+.debrief-tricks .debrief-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.debrief-tricks .debrief-heading > svg {
+  flex: none;
+  color: rgb(var(--color-accent));
+}
+.debrief-result__remember {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding-left: 20px;
+  list-style: disc;
+}
 .debrief-walkthrough__end {
   display: flex;
   flex-wrap: wrap;

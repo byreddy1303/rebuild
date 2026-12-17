@@ -56,6 +56,9 @@ SIMILAR_NAT = {
     "answer": 29480,
     "idea": "The offset passes through; only the page number is swapped.",
     "explanation": "9000 = 2 × 4096 + 808, so 7 × 4096 + 808 = 29480." + WORKING,
+    "intuition": "Same street, new name: the house number 808 rides along unchanged.",
+    "gate_trick": "With 4 KB pages the offset is the low 12 bits; no division needed.",
+    "remember": ["Only the page number is swapped."],
     "checked_by": "Worked by hand; computed in Python",
 }
 SIMILAR_MCQ = {
@@ -69,6 +72,9 @@ SIMILAR_MCQ = {
     "explanation": "3071 = 2 × 1024 + 1023, and frame 0 starts at 0." + WORKING,
     "choice_notes": ["Frame 9.", "Right: frame 0, offset 1023.", "Frame 4.", "No translation."],
     "trap": "Keeping the address unchanged forgets the frame.",
+    "intuition": "The last house on one street maps to the last house on the new street.",
+    "gate_trick": "An offset of P - 1 always ends a frame: look for one less than a multiple.",
+    "remember": ["Offsets run from 0 to P - 1."],
     "checked_by": "Worked by hand; computed in Python",
 }
 SIMILAR_TOP = {**SIMILAR_NAT, "kind": "reverse", "difficulty": "toughest"}
@@ -93,6 +99,7 @@ def walkthrough(uid="go:100001", **over):
             "key_check": "matches-key",
             "cross_check": "The offset 452 is below 2048, so it stays inside the frame.",
             "nuances": ["The frame number is not the page number; only the table links them."],
+            "gate_tricks": ["Read the offset off the low bits when the page size is 2^k."],
             "likely_slip": {
                 "your_answer": "6400",
                 "hypothesis": "Possibly an offset of 256 was dropped.",
@@ -167,7 +174,7 @@ def test_answers_and_grades():
     zone_now = datetime(2026, 12, 14, 17, 31, tzinfo=UTC)  # 11:01 PM in India
     assert (
         debrief.next_check_at(zone_now, debrief.ZoneInfo("Asia/Kolkata"))
-        == "2026-12-15T07:30:00+00:00"
+        == "2026-12-15T03:30:00+00:00"  # 9 AM in India
     )
 
 
@@ -394,7 +401,7 @@ def answered_in(test_id, uid, when, **over):
 
 
 @pytest.mark.asyncio
-async def test_a_finished_test_gets_walkthroughs_for_its_wrong_and_unsure_answers(db):
+async def test_a_finished_test_gets_walkthroughs_for_every_answer_wrong_ones_first(db):
     test = {
         "status": "completed",
         "started_at": at(9, 0),
@@ -402,42 +409,68 @@ async def test_a_finished_test_gets_walkthroughs_for_its_wrong_and_unsure_answer
         "question_uids": ["go:7", "go:8", "go:9", "go:10"],
         "config": {"mode": "practice", "topicSlug": "regular-language,finite-automata"},
     }
+    early = date(2026, 12, 1)
     await setup(
         db,
         answered_in("t1", "go:9", at(9, 30), selected="B", correct=False, sure="high"),
         answered_in("t1", "go:8", at(9, 20), selected="A", correct=True, sure="medium"),
         answered_in("t1", "go:7", at(9, 10), selected="A", correct=True, sure="high"),
         answered_in("t2", "go:7", at(9, 10), selected="C", correct=False),
+        answered_in("t3", "go:11", at(9, 10, early), selected="C", correct=False),
         extra=[
             ("pyq_sessions", "t1", test),
             ("pyq_sessions", "t2", {**test, "status": "paused"}),
+            ("pyq_sessions", "t3", {**test, "completed_at": at(11, 30, early)}),
         ],
     )
-    assert await debrief.tests(db, "owner") == []
+    # A test finished since TESTS_SINCE is listed before any walkthrough exists; an older one
+    # without walkthroughs is not.
+    [covered] = await debrief.tests(db, "owner")
+    assert (covered["test_id"], covered["needing"], covered["ready"]) == ("t1", 3, 0)
     view = await debrief.test_view(db, "owner", "t1")
     assert view["subject"] == "Theory of Computation"
     assert view["topics"] == ["regular language", "finite automata"]
     assert view["counts"]["questions"] == 3 and view["counts"]["wrong"] == 1
-    # Paper order, and only the answers that need a walkthrough.
-    assert [item["reattempt"]["question_uid"] for item in view["items"]] == ["go:8", "go:9"]
+    # Paper order, and every answer, the right and sure one too.
+    assert [item["reattempt"]["question_uid"] for item in view["items"]] == [
+        "go:7",
+        "go:8",
+        "go:9",
+    ]
     assert {item["walkthrough"] for item in view["items"]} == {"waiting"}
     assert view["items"][0]["reattempt"]["reattempt_id"] is None
 
-    # An unfinished test is never shown, and a right, sure answer gets no walkthrough.
+    # The check hands out test answers wrong first, and a claimed question goes to one run only.
+    listed = await debrief.run_check(db, "owner", DAY, NOW)
+    assert [task["question_uid"] for task in listed["needs_walkthrough"]] == [
+        "go:9",
+        "go:8",
+        "go:7",
+    ]
+    assert listed["needs_walkthrough"][0]["test_id"] == "t1"
+    assert listed["waiting"]["from_tests"] == 3
+    first = await debrief.run_check(db, "owner", DAY, NOW, claim=2)
+    second = await debrief.run_check(db, "owner", DAY, NOW, claim=2)
+    assert [t["question_uid"] for t in first["needs_walkthrough"]] == ["go:9", "go:8"]
+    assert [t["question_uid"] for t in second["needs_walkthrough"]] == ["go:7"]
+    later = await debrief.run_check(db, "owner", DAY, NOW + timedelta(hours=3))
+    assert len(later["needs_walkthrough"]) == 3
+
+    # An unfinished test is never shown.
     with pytest.raises(HTTPException) as missing:
         await debrief.test_view(db, "owner", "t2")
     assert missing.value.status_code == 404
-    with pytest.raises(HTTPException):
-        await debrief.add_walkthrough(db, "owner", walkthrough("go:7"))
 
+    await debrief.add_walkthrough(db, "owner", walkthrough("go:7"))
     page = await debrief.add_walkthrough(db, "owner", walkthrough("go:9"))
     assert page["test"]["test_id"] == "t1" and page["walkthrough"]["title"]
+    assert page["walkthrough"]["gate_tricks"]
     assert page["reattempt"]["selected"] == "B" and page["history"] == [page["reattempt"]]
     [listed] = await debrief.tests(db, "owner")
     assert (listed["test_id"], listed["needing"], listed["ready"], listed["done"]) == (
         "t1",
+        3,
         2,
-        1,
         0,
     )
     revised = await debrief.revise_walkthrough(db, "owner", walkthrough("go:9"))

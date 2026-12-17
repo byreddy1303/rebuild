@@ -11,9 +11,9 @@ import {
 import { CategoryMark } from './StatusMark';
 
 /**
- * The queue inside Pattern 10 (Inbox / Activity Feed, variant A): wrong, unsure and skipped
- * questions to work through, with To do, Done and All. Used by a day's re-attempts and by a
- * finished test.
+ * The queue inside Pattern 10 (Inbox / Activity Feed, variant A): questions to work through,
+ * with To do, Done and All. Used by a day's re-attempts (wrong, unsure and skipped ones) and by a
+ * finished test (every answer).
  */
 
 type Show = 'todo' | 'done' | 'all';

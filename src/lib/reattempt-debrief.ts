@@ -128,6 +128,12 @@ export interface SimilarResult {
   /** Why each choice is right or wrong, in order. MCQ and MSQ only. */
   choice_notes: string[] | null;
   trap: string | null;
+  /** The picture behind the question. Questions written before 17 December have none. */
+  intuition?: string | null;
+  /** The fastest safe route in the exam. */
+  gate_trick?: string | null;
+  /** Lines worth memorising. */
+  remember?: string[] | null;
   checked_by: string;
 }
 
@@ -168,6 +174,8 @@ export interface Walkthrough {
   answer: string;
   cross_check?: string | null;
   nuances?: string[] | null;
+  /** GATE tricks and tips. Walkthroughs written before 17 December have none. */
+  gate_tricks?: string[] | null;
   likely_slip: { your_answer: string; hypothesis: string } | null;
   remember: string[];
   provenance: string;
@@ -206,7 +214,7 @@ export interface DebriefTestSummary {
 
 export interface DebriefTestListing extends DebriefTestSummary {
   counts: DebriefCounts;
-  /** Answers that were wrong, unsure or skipped. */
+  /** Answers that get a walkthrough: every answered question in the test. */
   needing: number;
   ready: number;
   done: number;
@@ -214,7 +222,7 @@ export interface DebriefTestListing extends DebriefTestSummary {
 
 export interface DebriefTest extends DebriefTestSummary {
   counts: DebriefCounts;
-  /** The test's wrong, unsure and skipped answers, in paper order. */
+  /** Every answered question in the test, in paper order. */
   items: DebriefItem[];
   hold: string | null;
 }

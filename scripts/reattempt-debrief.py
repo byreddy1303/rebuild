@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """The scheduled re-attempt debrief check, through the installed LOCAL rebuild API only.
 
-  check [--day YYYY-MM-DD]   count the day's re-attempts and list what needs writing
+  check [--day D] [--claim N]  count the day's re-attempts and list what needs writing: today's
+                             re-attempts, then every answer of finished tests; --claim N takes
+                             N of each list and holds them for 150 minutes
   example                    print a walkthrough file to copy
   add FILE                   save one walkthrough (validated by the app)
   revise UID FILE            rewrite a walkthrough; answered similar questions stay
   add-similar UID FILE       save follow-up similar questions: {"similar": [...]}
   day [--day YYYY-MM-DD]     what the Debrief page shows for a day
   show UID                   one question's view (keys of unanswered questions stay hidden)
-  tests                      finished tests that have walkthroughs
-  test ID                    a finished test's wrong, unsure and skipped answers
+  tests                      finished tests with walkthroughs written or waiting
+  test ID                    a finished test's answers, each with its walkthrough state
 
 Output is JSON. Exit codes: 0 done, 1 refused or failed, 2 rebuild not reachable, 3 exam hold.
 No credentials, hosted connector or external requests are used. See docs/reattempt-debrief.md.
@@ -76,6 +78,11 @@ EXAMPLE = {
         "If the page size changed to $4$ KB the same address would ...",
         "The frame number is never computed from the page number ...",
     ],
+    "gate_tricks": [
+        "When the page size is a power of two, the offset is just the low bits: read it off "
+        "in binary instead of dividing ... (and why that is safe)",
+        "Eliminate any choice smaller than the frame's start address ...",
+    ],
     "likely_slip": {
         "your_answer": "An answer of $6144$ is the start of frame $3$ with no offset added ...",
         "hypothesis": "Possibly the offset was taken from a different split ...",
@@ -93,6 +100,9 @@ EXAMPLE = {
             "explanation": "**Step 1.** $9000 = 2 \\times 4096 + 808$ ... (every step, "
             "with what each number means)",
             "trap": "Using $1000$ instead of $1024$ for a kilobyte gives ...",
+            "intuition": "Same street-and-house picture: only the street changes ...",
+            "gate_trick": "Write $9000$ in binary once; the low 12 bits are the offset ...",
+            "remember": ["Kilobyte means $1024$ bytes in paging questions."],
             "checked_by": "Solved twice; arithmetic checked in Python",
         },
         {
@@ -110,6 +120,10 @@ EXAMPLE = {
                 "Frame 4 ...",
                 "No swap ...",
             ],
+            "intuition": "The last house on a street maps to the last house on the new street ...",
+            "gate_trick": "An offset of page size minus one always ends the frame: check only the "
+            "choice that is one less than a multiple of $1024$ ...",
+            "remember": ["Offsets run from $0$ to $P - 1$."],
             "checked_by": "Solved twice; every choice checked in Python",
         },
         {"...": "a level 2 (hard) question: a nuance, a method choice or a reversed question"},
@@ -185,8 +199,16 @@ def main() -> int:
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
     )
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("check", "day"):
-        commands.add_parser(name).add_argument("--day")
+    check = commands.add_parser("check")
+    check.add_argument("--day")
+    check.add_argument(
+        "--claim",
+        type=int,
+        default=0,
+        help="take this many questions and hold them for 150 minutes, so a run that starts "
+        "meanwhile is given different ones",
+    )
+    commands.add_parser("day").add_argument("--day")
     commands.add_parser("example")
     commands.add_parser("add").add_argument("file")
     revise = commands.add_parser("revise")
@@ -206,7 +228,8 @@ def main() -> int:
     try:
         ensure_local()
         if args.command == "check":
-            result = request(f"{API}/checks{day_query(args.day)}", body={}, method="POST")
+            body = {"claim": args.claim} if args.claim else {}
+            result = request(f"{API}/checks{day_query(args.day)}", body=body, method="POST")
             for task in result.get("needs_walkthrough", []) + result.get("needs_follow_up", []):
                 task["image_file"] = image_file(task.get("image_path"))
         elif args.command == "day":
